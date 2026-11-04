@@ -1,0 +1,18 @@
+# GoogleTest is downloaded at configure time, pinned to one release so every build uses the same version.
+include(FetchContent)
+FetchContent_Declare(googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+# On Windows, make GoogleTest use the same C runtime as our code (otherwise the linker complains).
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(googletest)
+
+add_executable(lpd_core_tests
+    test_version.cpp
+)
+target_link_libraries(lpd_core_tests PRIVATE lpd_core lpd_warnings GTest::gtest_main)
+
+# Registers every TEST() with ctest, so `ctest` runs and reports them one by one.
+include(GoogleTest)
+gtest_discover_tests(lpd_core_tests)
