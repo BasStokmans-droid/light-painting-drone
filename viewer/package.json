@@ -1,0 +1,21 @@
+{
+  "name": "lpd-viewer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Show viewer for the light-painting drone: replays recordings from the C++ engine",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "5.3.0",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.170.0",
+    "typescript": "5.6.3",
+    "vite": "6.0.3"
+  }
+}

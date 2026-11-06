@@ -1,0 +1,275 @@
+/* Light Painting Drone viewer.
+   A lighting desk for one flying light: quiet warm-grey chrome, a black stage,
+   and all saturated colour coming from the show itself. */
+
+:root {
+  --blackout: #000000;  /* the stage: light painting needs true black */
+  --gaffer: #1c1b19;    /* panels, matte like stage tape */
+  --gaffer-2: #262421;  /* raised controls */
+  --rule: #34312d;      /* dividers */
+  --scrim: #8c877d;     /* secondary text, grid, planned path */
+  --chalk: #e6e3dc;     /* primary text */
+  --tungsten: #ffb347;  /* playhead and active controls only */
+  --gel-red: #ff4f4f;   /* tracking error above tolerance */
+
+  --font: "Archivo Variable", "Archivo", system-ui, sans-serif;
+  --narrow: 72;         /* font-stretch for headings and cue names */
+  --radius: 6px;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html,
+body { height: 100%; margin: 0; }
+
+/* Elements with their own display (grid, flex) would otherwise ignore the hidden attribute. */
+[hidden] { display: none !important; }
+
+body {
+  background: var(--gaffer);
+  color: var(--chalk);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: var(--gaffer-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--scrim); }
+button[aria-pressed="true"] { border-color: var(--tungsten); color: var(--tungsten); }
+button.quiet { background: transparent; }
+:focus-visible { outline: 2px solid var(--tungsten); outline-offset: 2px; }
+
+/* Layout: header, stage + panel, transport. */
+.app {
+  display: grid;
+  height: 100vh;
+  grid-template-columns: minmax(0, 1fr) 272px;
+  grid-template-rows: 52px minmax(0, 1fr) 104px;
+  grid-template-areas:
+    "bar bar"
+    "stage panel"
+    "transport transport";
+}
+
+.bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.brand {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  font-stretch: calc(var(--narrow) * 1%);
+  letter-spacing: 0.01em;
+}
+.show { margin: 0; display: flex; align-items: baseline; gap: 10px; color: var(--scrim); flex: 1; }
+.show-name { color: var(--chalk); }
+.source { font-size: 12px; border: 1px solid var(--rule); border-radius: 999px; padding: 1px 8px; }
+.timecode {
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  min-width: 9.5ch;
+  text-align: right;
+}
+
+/* The stage: the only place with real black. */
+.stage {
+  grid-area: stage;
+  position: relative;
+  background: var(--blackout);
+  overflow: hidden;
+}
+#scene { display: block; width: 100%; height: 100%; }
+
+.stage-tools {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.segmented { display: flex; }
+.segmented button { border-radius: 0; margin-left: -1px; }
+.segmented button:first-child { border-radius: var(--radius) 0 0 var(--radius); margin-left: 0; }
+.segmented button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.segmented button[aria-pressed="true"] { position: relative; z-index: 1; }
+
+.empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: start;
+  gap: 4px;
+  padding: 24px;
+  max-width: 52ch;
+  margin: auto;
+}
+.empty h2 { margin: 0 0 4px; font-size: 22px; font-weight: 600; font-stretch: calc(var(--narrow) * 1%); }
+.empty p { margin: 0; color: var(--scrim); }
+.empty code {
+  margin: 8px 0;
+  padding: 8px 12px;
+  background: var(--gaffer);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  color: var(--chalk);
+  user-select: all;
+}
+
+.drop-hint {
+  position: absolute;
+  inset: 16px;
+  margin: 0;
+  display: grid;
+  place-content: center;
+  border: 1px dashed var(--tungsten);
+  border-radius: var(--radius);
+  color: var(--tungsten);
+  background: rgb(0 0 0 / 0.6);
+  pointer-events: none;
+}
+
+.credit {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--scrim);
+}
+.credit a { color: inherit; }
+
+/* Develop mode: the stage becomes the photo; chrome steps back. */
+.app.developing .stage-tools .segmented,
+.app.developing .credit { opacity: 0.35; }
+
+/* Side panel. */
+.panel {
+  grid-area: panel;
+  border-left: 1px solid var(--rule);
+  overflow-y: auto;
+}
+.panel section { padding: 16px 20px 20px; border-bottom: 1px solid var(--rule); }
+.panel h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  font-stretch: calc(var(--narrow) * 1%);
+  color: var(--scrim);
+}
+
+.cues { list-style: none; margin: 0; padding: 0; counter-reset: cue; }
+.cues li { counter-increment: cue; }
+.cues button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 2ch 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+  text-align: left;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 7px 8px;
+}
+.cues button::before { content: counter(cue); color: var(--scrim); }
+.cues .name { font-stretch: calc(var(--narrow) * 1%); font-weight: 550; font-size: 15px; }
+.cues .span { color: var(--scrim); font-size: 12px; }
+.cues button:hover { background: var(--gaffer-2); }
+.cues li.active button { border-left-color: var(--tungsten); background: var(--gaffer-2); }
+
+.readout { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+.readout div { display: grid; gap: 2px; }
+.readout dt { color: var(--scrim); font-size: 12px; }
+.readout dd { margin: 0; font-size: 20px; font-weight: 500; }
+.readout dd.over { color: var(--gel-red); }
+
+/* RGBW channels drawn like DMX faders on a lighting desk. */
+.channels { display: flex; gap: 14px; align-items: flex-end; }
+.channel { display: grid; justify-items: center; gap: 4px; }
+.fader {
+  position: relative;
+  width: 6px;
+  height: 64px;
+  background: var(--gaffer-2);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.fader span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  border-radius: 3px;
+}
+.channel[data-channel="r"] .fader span { background: #ff3b30; }
+.channel[data-channel="g"] .fader span { background: #34c759; }
+.channel[data-channel="b"] .fader span { background: #3a7bff; }
+.channel[data-channel="w"] .fader span { background: var(--chalk); }
+.channel .value { font-size: 12px; min-width: 3ch; text-align: center; }
+.channel .label { font-size: 11px; color: var(--scrim); }
+.swatch {
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--blackout);
+  border: 1px solid var(--rule);
+}
+
+/* Transport. */
+.transport {
+  grid-area: transport;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 0 20px;
+  border-top: 1px solid var(--rule);
+}
+.play { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+.play svg { width: 16px; height: 16px; fill: currentColor; }
+.play .icon-pause { display: none; }
+.play.playing .icon-play { display: none; }
+.play.playing .icon-pause { display: inline; }
+.rate { min-width: 5ch; }
+.timeline { height: 72px; position: relative; cursor: ew-resize; border-radius: var(--radius); }
+#timeline-canvas { width: 100%; height: 100%; display: block; }
+.duration { color: var(--scrim); }
+
+/* Narrow screens: panel moves under the stage. */
+@media (max-width: 860px) {
+  .app {
+    height: auto;
+    min-height: 100vh;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 60vh auto auto;
+    grid-template-areas: "bar" "stage" "transport" "panel";
+  }
+  .bar { flex-wrap: wrap; gap: 8px 16px; padding: 10px 16px; }
+  .panel { border-left: 0; }
+  .transport { padding: 12px 16px; grid-template-columns: auto auto minmax(0, 1fr); }
+  .duration { display: none; }
+}

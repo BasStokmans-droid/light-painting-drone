@@ -11,6 +11,13 @@ secrets.h
 secrets.json
 .env
 
+# Viewer: dependencies, build output, generated recordings, and the third-party drone model
+# (its copyright likely belongs to DJI, so it stays local)
+viewer/node_modules/
+viewer/dist/
+viewer/public/recordings/
+viewer/public/models/
+
 # Python
 __pycache__/
 .venv/

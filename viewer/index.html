@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Light Painting Drone</title>
+  </head>
+  <body>
+    <div class="app">
+      <header class="bar">
+        <h1 class="brand">Light Painting Drone</h1>
+        <p class="show">
+          <span class="show-name" id="show-name">No recording</span>
+          <span class="source" id="source" hidden></span>
+        </p>
+        <button class="quiet" id="reload" type="button">Reload</button>
+        <output class="timecode" id="timecode" aria-label="Show time">00:00:00:00</output>
+      </header>
+
+      <main class="stage" id="stage">
+        <canvas id="scene" aria-label="3D view of the stage"></canvas>
+
+        <div class="stage-tools">
+          <div class="segmented" role="group" aria-label="Camera">
+            <button type="button" data-camera="audience" aria-pressed="true">Audience</button>
+            <button type="button" data-camera="orbit" aria-pressed="false">Orbit</button>
+            <button type="button" data-camera="top" aria-pressed="false">Top</button>
+          </div>
+          <button type="button" class="develop" id="develop" aria-pressed="false">Develop</button>
+          <button type="button" class="quiet" id="save-photo" hidden>Save photo</button>
+        </div>
+
+        <div class="empty" id="empty" hidden>
+          <h2>No recording loaded</h2>
+          <p>Run the simulator to create one:</p>
+          <code>build\windows-msvc\engine\Debug\lpd_sim.exe</code>
+          <p>Then press Reload, or drop a recording file here.</p>
+        </div>
+
+        <p class="drop-hint" id="drop-hint" hidden>Drop the recording to open it</p>
+        <p class="credit" id="credit" hidden></p>
+      </main>
+
+      <aside class="panel">
+        <section aria-labelledby="cues-heading">
+          <h2 id="cues-heading">Cues</h2>
+          <ol class="cues" id="cues"></ol>
+        </section>
+
+        <section aria-labelledby="tracking-heading">
+          <h2 id="tracking-heading">Tracking</h2>
+          <dl class="readout">
+            <div><dt>Off target</dt><dd id="error-now">–</dd></div>
+            <div><dt>Worst</dt><dd id="error-max">–</dd></div>
+            <div><dt>Average</dt><dd id="error-mean">–</dd></div>
+            <div><dt>Speed</dt><dd id="speed">–</dd></div>
+          </dl>
+        </section>
+
+        <section aria-labelledby="led-heading">
+          <h2 id="led-heading">Light</h2>
+          <div class="channels" id="channels">
+            <div class="channel" data-channel="r"><span class="fader"><span></span></span><span class="value">0</span><span class="label">R</span></div>
+            <div class="channel" data-channel="g"><span class="fader"><span></span></span><span class="value">0</span><span class="label">G</span></div>
+            <div class="channel" data-channel="b"><span class="fader"><span></span></span><span class="value">0</span><span class="label">B</span></div>
+            <div class="channel" data-channel="w"><span class="fader"><span></span></span><span class="value">0</span><span class="label">W</span></div>
+            <span class="swatch" id="swatch" aria-hidden="true"></span>
+          </div>
+        </section>
+      </aside>
+
+      <footer class="transport">
+        <button type="button" class="play" id="play" aria-label="Play">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path class="icon-play" d="M4 2.5v11l9-5.5z" /><path class="icon-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z" /></svg>
+        </button>
+        <button type="button" class="quiet rate" id="rate" aria-label="Playback speed">1×</button>
+        <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="Show time"
+             aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0 seconds">
+          <canvas id="timeline-canvas"></canvas>
+        </div>
+        <output class="duration" id="duration" aria-label="Show length">00:00:00:00</output>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
