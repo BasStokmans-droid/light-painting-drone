@@ -6,12 +6,25 @@
       "displayName": "Windows (MSVC, Visual Studio 2022 Build Tools)",
       "generator": "Visual Studio 17 2022",
       "architecture": "x64",
-      "binaryDir": "${sourceDir}/build/${presetName}"
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "environment": {
+        "CMAKE_POLICY_VERSION_MINIMUM": "3.5"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "debug", "configurePreset": "windows-msvc", "configuration": "Debug" },
-    { "name": "release", "configurePreset": "windows-msvc", "configuration": "Release" }
+    {
+      "name": "debug",
+      "configurePreset": "windows-msvc",
+      "configuration": "Debug",
+      "environment": { "CMAKE_POLICY_VERSION_MINIMUM": "3.5" }
+    },
+    {
+      "name": "release",
+      "configurePreset": "windows-msvc",
+      "configuration": "Release",
+      "environment": { "CMAKE_POLICY_VERSION_MINIMUM": "3.5" }
+    }
   ],
   "testPresets": [
     {
