@@ -7,8 +7,8 @@ I started this project to show what I can do for a drone choreography role: turn
 light, in C++ and Python, with safety and testing built in from the start.
 
 **Where it stands today.** The light, the simulator, the 3D viewer and the link from my laptop to the drone all
-work. The drone has not yet flown under code control: that is the next test, and it is currently blocked by the
-motors not starting (see [Open problem](#open-problem-the-motors-do-not-start)).
+work, and code can start and stop the motors with the drone on the ground. The drone has not yet flown under code
+control: that is the next test.
 
 ## Status at a glance
 
@@ -22,6 +22,7 @@ motors not starting (see [Open problem](#open-problem-the-motors-do-not-start)).
 | Android bridge: laptop to tablet to remote to drone | Works on hardware | Reports `DJI Mini 2`, connected, live battery level |
 | Live camera image on the tablet | Works on hardware | Screenshot of the running app |
 | Virtual Stick accepted by the Mini 2 | Works on the ground | Switched on and off from code, zero speed, not flying |
+| Starting the motors from code | Works on the ground | Idle for 3 s, then off; the propellers were seen spinning and stopping; the drone stayed on the ground |
 | Moving the drone from code | **Not done yet** | Requires the drone to be airborne |
 | Camera tracking, calibration, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |
 
@@ -108,15 +109,15 @@ corrections for high-performance tracking*, IROS 2012.
 | Rerun SDK would not compile | Version 0.22 is incompatible with MSVC 17.14 | Upgrade to 0.24.1 |
 | Android build failures | DJI SDK needs ConstraintLayout; its startup class was renamed in 4.18 | Add the dependency; use the new class name |
 
-## Open problem: the motors do not start
+## Solved, cause not proven: the motors would not start
 
-The Mini 2 rejects the SDK's motor start on the ground (`Undefined Error`). The motors also did not start with the
-stick command on the remote, so the cause is not yet known. I added DJI's diagnostics to the bridge to see the
-drone's own reason. That build is installed but has not been read out yet.
+The Mini 2 first rejected the SDK's motor start on the ground (`Undefined Error`), and the motors also did not start
+with the stick command on the remote. After a firmware update, the same SDK command worked. The update is the likely
+cause, but only that one thing was tried, so this is not proven. The stick command has not been retested.
 
 ## What comes next
 
-1. Find out why the motors do not start, then run the first flight test: 30 cm sideways and back from code.
+1. Run the first flight test: 30 cm sideways and back from code.
 2. Measure the drone's real delay and inertia, and put those values in the simulator.
 3. Steer ahead by the measured delay.
 4. Add a simulated camera with noise and delay, plus safety rules for a lost signal.

@@ -58,3 +58,15 @@ The go/no-go question for the whole project: can code steer a Mini 2?
 - The flight test stopped itself because the drone was not airborne, as designed.
 - The motors also did not start with the stick command on the remote. Cause still unknown.
 - Added DJI's own diagnostics to the bridge, so the drone can report why.
+
+## 2026-11-08: the motors start from code
+
+After a firmware update I ran the same ground test again, standing next to the drone.
+
+- The only warning from DJI's diagnostics was `NO SD Card`.
+- The SDK accepted the motor start this time. The propellers spun at idle for about 3 s and stopped. The drone stayed
+  on the ground.
+- The test script sends an extra "off" as a safety net. That one returned `Undefined Error`, most likely because the
+  motors were already off.
+- The update is the likely fix, but it was the only thing tried, so that is not proven.
+- Still not done: moving the drone from code. That needs the drone in the air.
