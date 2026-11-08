@@ -18,8 +18,7 @@ code control.
 | `bridge-android/` | Android app between the laptop and the DJI remote (Kotlin) |
 | `firmware/esp32-light/` | Firmware for the RGBW light |
 | `tools/` | Python tools for testing the bridge |
-| `learn/explainer/` | Generator for a C++ explainer video about this code |
-| `docs/` | Report, journey log, roadmap, research, design decisions |
+| `docs/` | Report, journey log, hardware, design decisions |
 
 ## Build and test (Windows)
 

@@ -93,8 +93,8 @@ learned input acts sooner and with larger amplitude. In their experiments the er
 to six iterations, about 2 to 3 cm on average.
 
 My plan follows that structure, on top of DJI's flight controller, using a coarse model of the drone. It has not
-been implemented yet. Sources and how each relates to this project are in
-[research/verity-public-knowledge.md](research/verity-public-knowledge.md).
+been implemented yet. Source: F. L. Mueller, A. P. Schoellig, R. D'Andrea, *Iterative learning of feed-forward
+corrections for high-performance tracking*, IROS 2012.
 
 ## Problems solved along the way
 
@@ -124,14 +124,7 @@ drone's own reason. That build is installed but has not been read out yet.
 6. Learn between flights, following the paper above.
 7. Python tools: image to strokes, and timing to music.
 
-The full list is in [roadmap.md](roadmap.md), and the step-by-step history is in [journey-log.md](journey-log.md).
-
-## How this was built
-
-I built this project with Claude Code as a pair programmer. When I started I had never written C++. Claude wrote
-most of the code to my direction. I made the product decisions, built and soldered the hardware, ran the tests on
-the real devices, and diagnosed the hardware faults with it. I am learning the codebase line by line so that I can
-explain and extend every part myself. Commits made with Claude are marked as co-authored.
+The step-by-step history is in [journey-log.md](journey-log.md).
 
 ## Build and run
 
