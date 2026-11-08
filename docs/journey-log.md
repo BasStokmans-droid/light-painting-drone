@@ -70,3 +70,14 @@ After a firmware update I ran the same ground test again, standing next to the d
   motors were already off.
 - The update is the likely fix, but it was the only thing tried, so that is not proven.
 - Still not done: moving the drone from code. That needs the drone in the air.
+
+## 2026-11-08: a real ground station screen
+
+Redesigned the tablet app from a text status screen into a ground station: live camera, telemetry, link status,
+log and controls.
+
+- Altitude, speed, heading, satellites and the link lights come from the drone. Without a value they show a dash.
+- Calibrate and the colour wheel are placeholders for now. The wheel does not reach the light yet.
+- Checked on the tablet with the drone on the ground: camera, telemetry and link status all show live data.
+- The Land, Stop and Remote Takeover buttons on the new screen have not been pressed in a test yet.
+- Two layout bugs on the first install: clipped labels and dark bars around the screen. Both fixed.

@@ -24,6 +24,8 @@ class UdpServer(private val drone: DroneLink, private val log: (String) -> Unit)
     }
     @Volatile private var client: SocketAddress? = null
     @Volatile private var running = true
+    @Volatile var lastPacketAt = 0L
+        private set
 
     fun start() {
         Thread({ receiveLoop() }, "udp-receive").start()
@@ -47,6 +49,7 @@ class UdpServer(private val drone: DroneLink, private val log: (String) -> Unit)
             }
             if (client != packet.socketAddress) log("Laptop connected: ${packet.socketAddress}")
             client = packet.socketAddress
+            lastPacketAt = System.currentTimeMillis()
             handle(String(packet.data, 0, packet.length).trim())
         }
     }

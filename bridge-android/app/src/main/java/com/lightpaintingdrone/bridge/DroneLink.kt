@@ -18,6 +18,7 @@ import dji.sdk.sdkmanager.DJISDKInitEvent
 import dji.sdk.sdkmanager.DJISDKManager
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Everything that talks to the DJI SDK: registration, connection, Virtual Stick, take-off and landing.
@@ -39,6 +40,11 @@ class DroneLink(private val log: (String) -> Unit) {
         val commandAgeMs: Long = -1,
         val lastError: String = "",
         val warnings: String = "",  // DJI's own diagnostics, e.g. why the motors will not start
+        val controllerLinked: Boolean = false,
+        val altitudeM: Float = Float.NaN,  // above the take-off point
+        val speedMps: Float = Float.NaN,
+        val headingDeg: Float = Float.NaN,  // 0-360, clockwise from north
+        val satellites: Int = -1,
     )
 
     @Volatile var status = Status()
@@ -69,7 +75,7 @@ class DroneLink(private val log: (String) -> Unit) {
             }
             override fun onProductDisconnect() {
                 flightController = null
-                update { it.copy(connected = false, virtualStick = false, product = "") }
+                update { Status(registered = it.registered, lastError = it.lastError) }
                 log("Drone disconnected.")
             }
             override fun onProductConnect(product: BaseProduct?) = bind(product)
@@ -88,7 +94,8 @@ class DroneLink(private val log: (String) -> Unit) {
         val fc = aircraft?.flightController
         flightController = fc
         val name = product?.model?.displayName ?: ""
-        update { it.copy(connected = fc != null, product = name) }
+        val controller = aircraft?.remoteController?.isConnected == true
+        update { it.copy(connected = fc != null, product = name, controllerLinked = controller) }
         if (fc == null) return
         log("Connected: $name")
         product?.setDiagnosticsInformationCallback { list ->
@@ -100,7 +107,19 @@ class DroneLink(private val log: (String) -> Unit) {
                 log(if (text.isEmpty()) "DJI warnings cleared." else "DJI warning: $text")
             }
         }
-        fc.setStateCallback { state -> update { it.copy(flying = state.isFlying) } }
+        fc.setStateCallback { state ->
+            val speed = sqrt(state.velocityX * state.velocityX + state.velocityY * state.velocityY + state.velocityZ * state.velocityZ)
+            val heading = state.attitude?.yaw?.let { ((it + 360.0) % 360.0).toFloat() } ?: Float.NaN
+            update {
+                it.copy(
+                    flying = state.isFlying,
+                    altitudeM = state.aircraftLocation?.altitude ?: Float.NaN,
+                    speedMps = speed,
+                    headingDeg = heading,
+                    satellites = state.satelliteCount,
+                )
+            }
+        }
         aircraft.battery?.setStateCallback { battery ->
             update { it.copy(batteryPercent = battery.chargeRemainingInPercent) }
         }
