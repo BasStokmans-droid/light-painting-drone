@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var drone: DroneLink
     private var server: UdpServer? = null
+    private val light = LightLink(LightLink.DEFAULT_HOST, ::log)
     private val main = Handler(Looper.getMainLooper())
 
     private lateinit var subtitle: TextView
@@ -118,6 +119,7 @@ class MainActivity : AppCompatActivity() {
 
         drone = DroneLink(::log)
         server = UdpServer(drone, ::log).also { it.start() }
+        light.start()
         log("Listening for the laptop on ${wifiAddress()}:${UdpServer.PORT}")
 
         val missing = permissions.filter {
@@ -138,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         if (videoAttached) VideoFeeder.getInstance()?.primaryVideoFeed?.removeVideoDataListener(videoListener)
         codec?.cleanSurface()
         server?.close()
+        light.close()
         super.onDestroy()
     }
 
@@ -435,6 +438,7 @@ class MainActivity : AppCompatActivity() {
             wheel.isEnabled = on
             wheel.alpha = if (on) 1f else 0.35f
             swatch.alpha = wheel.alpha
+            if (on) sendToLight(wheel.color) else light.off()
         }
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -444,7 +448,10 @@ class MainActivity : AppCompatActivity() {
             addView(toggle, LinearLayout.LayoutParams(dp(50), dp(28)))
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
 
-        wheel = ColorWheel(context, ::show)
+        wheel = ColorWheel(context) { color ->
+            show(color)
+            sendToLight(color)
+        }
         show(wheel.color)
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -457,7 +464,7 @@ class MainActivity : AppCompatActivity() {
                 addView(hex, LinearLayout.LayoutParams(dp(92), WRAP).apply { topMargin = dp(12) })
             }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(12) })
         }, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(8) })
-        addView(label("Preview: not linked to the light yet", 12f, Palette.muted).apply { gravity = Gravity.CENTER },
+        addView(label("Sends to the light at ${LightLink.DEFAULT_HOST}", 12f, Palette.muted).apply { gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
 
         addView(divider(vertical = false), LinearLayout.LayoutParams(MATCH, dp(1)).apply { setMargins(0, dp(12), 0, dp(12)) })
@@ -470,6 +477,8 @@ class MainActivity : AppCompatActivity() {
             addView(controlText, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(10) })
         })
     }
+
+    private fun sendToLight(color: Int) = light.set(Color.red(color), Color.green(color), Color.blue(color))
 
     private fun buttonRow(a: View, b: View) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL

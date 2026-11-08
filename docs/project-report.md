@@ -23,6 +23,7 @@ control: that is the next test.
 | Live camera image on the tablet | Works on hardware | Screenshot of the running app |
 | Ground station screen with live telemetry | Works on the ground | Altitude, speed, heading, satellites and links from the drone; Land, Stop and Remote Takeover not yet tested on this screen |
 | Virtual Stick accepted by the Mini 2 | Works on the ground | Switched on and off from code, zero speed, not flying |
+| Colour wheel on the tablet drives the light | Works on hardware | Tapped red on the wheel, the strip turned red |
 | Starting the motors from code | Works on the ground | Idle for 3 s, then off; the propellers were seen spinning and stopping; the drone stayed on the ground |
 | Moving the drone from code | **Not done yet** | Requires the drone to be airborne |
 | Camera tracking, calibration, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |

@@ -81,3 +81,12 @@ log and controls.
 - Checked on the tablet with the drone on the ground: camera, telemetry and link status all show live data.
 - The Land, Stop and Remote Takeover buttons on the new screen have not been pressed in a test yet.
 - Two layout bugs on the first install: clipped labels and dark bars around the screen. Both fixed.
+
+## 2026-11-08: the colour wheel drives the light
+
+The wheel on the tablet now sends `r g b w` over UDP to the ESP32. Tapped red on the wheel and the real strip turned
+red. The address of the ESP is still fixed in the app.
+
+The drone also reported `IMU calibration required`, a gyroscope bias error and `RC GPS error` after about 40 minutes
+switched on indoors. The gyroscope warning cleared within a second after an app restart. Cause unknown; to be checked
+after a cool-down, before the first flight.
