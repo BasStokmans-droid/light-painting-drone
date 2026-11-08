@@ -1,0 +1,60 @@
+# Journey log
+
+What happened, in order, including what went wrong. Newest entries at the bottom. For the overview, see the
+[project report](project-report.md).
+
+## 2026-10-20: the idea
+
+Goal: show a drone choreography team what I can do, with the one drone I own. The idea: paint pictures in the air
+with a self-built light on a DJI Mini 2. Read the job posting closely: C++ is a hard requirement, and I had never
+written any. Decided the project had to be built around C++.
+
+Rejected along the way: using Oculus Rift sensors for tracking (too much reverse engineering), and buying a
+research drone (budget). Tracking will use webcams following the LED itself.
+
+## October: the light
+
+Built the light from an ESP32-C3 and an SK6812 RGBW strip.
+
+- The strip stayed dark on power alone: addressable LEDs need data.
+- The first board went into a connect/disconnect loop: it had no program on it yet.
+- First LED green, the rest whitish: 3.3 V data was marginal against a 5 V supply.
+- The soldering iron rested on its own cable and shorted it. After a repair, it read the wrong temperature and the
+  tip gave a tingle. Inside, a resistor in the sensor circuit had burned. Lesson: stop using it, and ask of every
+  system what happens when it fails.
+- On battery the strip would not respond. Oddly, it only worked when a wire accidentally linked the two circuits.
+  The real problem was a missing common ground through unsoldered header pins. Re-soldering fixed it.
+- Colour control over WiFi: a web page and UDP on port 4210.
+
+## 2026-11-04: the C++ toolchain and the first commit
+
+Installed the MSVC Build Tools, set up CMake presets and GoogleTest. First program and two tests passing.
+
+## 2026-11-05 and 06: simulator, viewer, fox
+
+- Built the engine: shows, checks, simulated drone with delay and inertia, controller.
+- Rerun 0.22 would not compile with my compiler; moved to 0.24.1. CMake 4 also needed a compatibility setting.
+- First flight in simulation: the sun, worst error 28.5 cm. Too much, and the reason is visible: lag.
+- Built a 3D viewer with a long-exposure light trail and a Develop mode showing only the painting.
+- Added stroke-based shows and drew a fox: worst error 34.1 cm at the sharp corners. 31 tests passing.
+- Read Mueller, Schoellig and D'Andrea (2012) on learning from repetition. It describes this exact problem.
+- Connected the simulator to the real light. Finding the ESP on the network took some detective work, and my first
+  theory was wrong because the ESP was switched off. Then the strip turned blue on command, and the simulated fox
+  drove the real LED.
+
+## 2026-11-07: the bridge
+
+The go/no-go question for the whole project: can code steer a Mini 2?
+
+- Built an Android bridge on DJI Mobile SDK 4.18, running on a Galaxy Tab S7 FE.
+- The build needed ConstraintLayout, and DJI had renamed its startup class in 4.18.
+- Laptop to tablet to remote to drone connected: `DJI Mini 2, connected`, with live battery level.
+- Ground test passed: the Mini 2 accepted Virtual Stick from code, with zero speed and the motors off.
+
+## 2026-11-08: camera, and a blocker
+
+- Added the drone's live camera image to the bridge app.
+- Tried starting the motors from the SDK on the ground: the Mini 2 rejected it (`Undefined Error`).
+- The flight test stopped itself because the drone was not airborne, as designed.
+- The motors also did not start with the stick command on the remote. Cause still unknown.
+- Added DJI's own diagnostics to the bridge, so the drone can report why.

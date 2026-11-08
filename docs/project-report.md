@@ -1,0 +1,148 @@
+# Light Painting Drone: project report
+
+**Author:** Bas Stokmans · **Status as of:** 2026-11-08
+
+A DJI Mini 2 that paints pictures in the air with a self-built RGBW light, steered by my own C++ engine.
+I started this project to show what I can do for a drone choreography role: turning an idea into motion and
+light, in C++ and Python, with safety and testing built in from the start.
+
+**Where it stands today.** The light, the simulator, the 3D viewer and the link from my laptop to the drone all
+work. The drone has not yet flown under code control: that is the next test, and it is currently blocked by the
+motors not starting (see [Open problem](#open-problem-the-motors-do-not-start)).
+
+## Status at a glance
+
+| Part | Status | Evidence |
+|---|---|---|
+| RGBW light on ESP32-C3, on USB and battery | Works on hardware | Colours set over WiFi from web page and UDP |
+| Simulator with delay, inertia and drift | Works, simulation only | 31 automated tests pass |
+| Show checks (area, speed, time) | Works | Tests; the fox and sun pass, too-fast shows are rejected |
+| 3D viewer with long-exposure light trail | Works | Replays recorded flights |
+| Simulated flight driving the real LED | Works on hardware | Fox show ran on the real strip over WiFi |
+| Android bridge: laptop to tablet to remote to drone | Works on hardware | Reports `DJI Mini 2`, connected, live battery level |
+| Live camera image on the tablet | Works on hardware | Screenshot of the running app |
+| Virtual Stick accepted by the Mini 2 | Works on the ground | Switched on and off from code, zero speed, not flying |
+| Moving the drone from code | **Not done yet** | Requires the drone to be airborne |
+| Camera tracking, calibration, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |
+
+## How the system works
+
+```
+Image + song ──► Python tools (planned) ──► show
+                                             │
+                                             ▼
+                              C++ engine on the laptop
+                              checks, show player, controller
+                                 │                     │
+                     UDP over WiFi (9750)      UDP over WiFi (4210)
+                                 ▼                     ▼
+                     Android bridge on tablet    ESP32-C3 + RGBW LEDs
+                                 │ USB
+                                 ▼
+                     DJI remote ──► Mini 2
+                                             │
+                              recording (JSON) ──► 3D viewer
+```
+
+| Component | Language | Folder | Role |
+|---|---|---|---|
+| Engine and simulator | C++20 | `engine/` | Shows, safety checks, simulated drone, controller, recordings |
+| Viewer | TypeScript, three.js | `viewer/` | Replays flights on a dark stage; timeline with tracking error |
+| Bridge | Kotlin, DJI Mobile SDK 4.18 | `bridge-android/` | UDP in, Virtual Stick out, status back |
+| Light firmware | C++ (Arduino) | `firmware/esp32-light/` | Sets the LED colour from UDP or a web page |
+| Test tools | Python | `tools/` | Talks to the bridge: status, ground test, flight test |
+
+The split follows the work: C++ for everything that runs live, other languages for tools around it.
+
+## Key design decisions
+
+**Simulate first, then fly.** The controller only sees numbers, so it cannot tell a simulated drone from a real
+one. Everything can be tested at a desk without risking the drone, and the simulated part can be swapped out later.
+
+**A thin bridge instead of reverse engineering.** The Mini 2 only talks to its remote, and the remote only to a
+phone or tablet. I considered reverse-engineering DJI's software and rejected it: licence terms, encryption, risk
+of bricking the drone, and an official SDK already does the job. The bridge app only passes messages along.
+
+**Safety rules live on the tablet, not on the laptop.** The bridge caps speed (1 m/s horizontal, 0.5 m/s vertical)
+and zeroes the command when no new one arrives within 0.3 s. A bug or crash on the laptop cannot override that.
+
+**Check shows before they fly.** `check_show` rejects a show that leaves the flying area, goes too fast, or has
+time running backwards. A problem is found on the ground, not in the air.
+
+**Draw like a pen plotter.** A show is a list of strokes. The drone flies to a stroke's start with the light off,
+settles, and draws with the light on. Every run of a stroke then starts from the same state.
+
+## Results so far
+
+Simulated flights, with assumed drone behaviour (0.15 s command delay, 0.3 s response time, 0.05 m/s drift). These
+values are estimates and have not been measured on the real Mini 2.
+
+| Show | Duration | Worst error | Mean error |
+|---|---|---|---|
+| Sun (circle, 1 m radius) | 9.5 s | 28.5 cm | 16.2 cm |
+| Fox (7 strokes, sharp corners) | 49 s | 34.1 cm | 11.9 cm |
+
+The errors are the point of this stage. Plain feedback is too late on curves and corners, and the viewer shows it:
+the fox's corners come out rounded and the shapes do not quite close.
+
+## Link to the research
+
+Mueller, Schoellig and D'Andrea (IROS 2012) describe the same problem: feedback can only react after an error has
+occurred, while most of the error repeats from run to run. They adjust the commanded path between flights, so the
+learned input acts sooner and with larger amplitude. In their experiments the error reached noise level after five
+to six iterations, about 2 to 3 cm on average.
+
+My plan follows that structure, on top of DJI's flight controller, using a coarse model of the drone. It has not
+been implemented yet. Sources and how each relates to this project are in
+[research/verity-public-knowledge.md](research/verity-public-knowledge.md).
+
+## Problems solved along the way
+
+| Problem | Cause | Fix |
+|---|---|---|
+| LED strip dark on power alone | Addressable LEDs need a data signal | Drive DIN from the ESP32 |
+| First LED green, the rest whitish | ESP32's 3.3 V signal is marginal for a strip on 5 V, so bits are misread | Lower the strip's supply voltage slightly (USB rail) |
+| Strip dead on battery, but worked with an accidental link between circuits | The two circuits had no working common ground; the ESP's header pins were not soldered properly | Solder the pins properly |
+| Soldering station: wrong temperature reading, tingle from the tip | A cable short burned a resistor in the sensor circuit | Retired the station: internal damage cannot be trusted |
+| ESP32 boot loop on first use | Blank flash; the chip keeps resetting | Upload through bootloader mode |
+| Rerun SDK would not compile | Version 0.22 is incompatible with MSVC 17.14 | Upgrade to 0.24.1 |
+| Android build failures | DJI SDK needs ConstraintLayout; its startup class was renamed in 4.18 | Add the dependency; use the new class name |
+
+## Open problem: the motors do not start
+
+The Mini 2 rejects the SDK's motor start on the ground (`Undefined Error`). The motors also did not start with the
+stick command on the remote, so the cause is not yet known. I added DJI's diagnostics to the bridge to see the
+drone's own reason. That build is installed but has not been read out yet.
+
+## What comes next
+
+1. Find out why the motors do not start, then run the first flight test: 30 cm sideways and back from code.
+2. Measure the drone's real delay and inertia, and put those values in the simulator.
+3. Steer ahead by the measured delay.
+4. Add a simulated camera with noise and delay, plus safety rules for a lost signal.
+5. Track the LED with a webcam in C++ (OpenCV) and close the loop.
+6. Learn between flights, following the paper above.
+7. Python tools: image to strokes, and timing to music.
+
+The full list is in [roadmap.md](roadmap.md), and the step-by-step history is in [journey-log.md](journey-log.md).
+
+## How this was built
+
+I built this project with Claude Code as a pair programmer. When I started I had never written C++. Claude wrote
+most of the code to my direction. I made the product decisions, built and soldered the hardware, ran the tests on
+the real devices, and diagnosed the hardware faults with it. I am learning the codebase line by line so that I can
+explain and extend every part myself. Commits made with Claude are marked as co-authored.
+
+## Build and run
+
+Requires Visual Studio 2022 Build Tools with C++, CMake 3.25+, and Node.js.
+
+```bash
+cmake --preset windows-msvc
+cmake --build --preset debug
+ctest --preset debug
+build\windows-msvc\engine\Debug\lpd_sim.exe --show fox
+```
+
+Then start the viewer from `viewer/` with `npm install` and `npm run dev`. Add `--esp <ip>` to the simulator to
+drive the real light. The bridge needs your own DJI App Key in `bridge-android/secrets.properties`.

@@ -1,14 +1,25 @@
 # Light Painting Drone
 
-A DJI Mini 2 paints pictures in the air with a self-built RGBW light, synced to music.
-A C++ engine flies the show (first in simulation, then on the real drone); Python tools prepare shows and analyse flights.
+A DJI Mini 2 that paints pictures in the air with a self-built RGBW light, steered by a C++ engine: simulated first,
+then flown for real. A portfolio project for drone choreography.
+
+**Read the [project report](docs/project-report.md)** for the design, results and current status, or the
+[journey log](docs/journey-log.md) for the step-by-step story.
+
+**Status:** the light, simulator, 3D viewer and the laptop-to-drone link work. The drone has not yet flown under
+code control.
 
 ## Layout
 
 | Folder | What |
 |---|---|
-| `engine/` | C++ library, apps and tests |
-| `docs/decisions/` | Why the project is built the way it is |
+| `engine/` | C++20 engine and simulator, with tests |
+| `viewer/` | 3D replay of flights (TypeScript, three.js) |
+| `bridge-android/` | Android app between the laptop and the DJI remote (Kotlin) |
+| `firmware/esp32-light/` | Firmware for the RGBW light |
+| `tools/` | Python tools for testing the bridge |
+| `learn/explainer/` | Generator for a C++ explainer video about this code |
+| `docs/` | Report, journey log, roadmap, research, design decisions |
 
 ## Build and test (Windows)
 
