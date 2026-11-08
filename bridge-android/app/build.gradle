@@ -1,0 +1,66 @@
+plugins {
+    id "com.android.application"
+    id "org.jetbrains.kotlin.android"
+}
+
+// The DJI App Key lives in bridge-android/secrets.properties (git-ignored), never in the code:
+//   DJI_API_KEY=your-key-from-developer.dji.com
+def secrets = new Properties()
+def secretsFile = rootProject.file("secrets.properties")
+if (secretsFile.exists()) secretsFile.withInputStream { secrets.load(it) }
+
+android {
+    namespace "com.lightpaintingdrone.bridge"
+    compileSdk 33
+
+    defaultConfig {
+        // Must match the package name registered with the App Key on developer.dji.com.
+        applicationId "com.lightpaintingdrone.bridge"
+        minSdk 24        // Android 7
+        targetSdk 30     // DJI SDK 4.x is tested up to here; newer targets change permissions
+        versionCode 1
+        versionName "0.1.0"
+        manifestPlaceholders = [DJI_API_KEY: secrets.getProperty("DJI_API_KEY", "")]
+        ndk { abiFilters "armeabi-v7a", "arm64-v8a" }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    kotlinOptions { jvmTarget = "1.8" }
+
+    // DJI's native libraries must be stored uncompressed and unstripped, as DJI's sample does.
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+            keepDebugSymbols += ["*/*/libdjivideo.so", "*/*/libSDKRelativeJNI.so", "*/*/libFlyForbid.so",
+                                 "*/*/libduml_vision_bokeh.so", "*/*/libyuv2.so", "*/*/libGroudStation.so",
+                                 "*/*/libFRCorkscrew.so", "*/*/libUpgradeVerify.so", "*/*/libFR.so",
+                                 "*/*/libDJIFlySafeCore.so", "*/*/libdjifs_jni.so", "*/*/libsfjni.so",
+                                 "*/*/libDJICommonJNI.so", "*/*/libDJICSDKCommon.so", "*/*/libDJIUpgradeCore.so",
+                                 "*/*/libDJIUpgradeJNI.so", "*/*/libDJIWaypointV2Core.so", "*/*/libDJIMOP.so",
+                                 "*/*/libDJISDKLOGJNI.so"]
+            pickFirsts += ["lib/*/libstlport_shared.so", "lib/*/libRoadLineRebuildAPI.so", "lib/*/libGNaviUtils.so",
+                           "lib/*/libGNaviMapex.so", "lib/*/libGNaviData.so", "lib/*/libGNaviMap.so",
+                           "lib/*/libGNaviSearch.so", "lib/*/libDJIFlySafeCore.so", "lib/*/libdjifs_jni.so",
+                           "lib/*/libsfjni.so"]
+        }
+        resources {
+            excludes += ["META-INF/proguard/okhttp3.pro", "META-INF/rxjava.properties",
+                         "assets/location_map_gps_locked.png", "assets/location_map_gps_3d.png"]
+        }
+    }
+}
+
+dependencies {
+    implementation("com.dji:dji-sdk:4.18") {
+        exclude module: "library-anti-distortion"
+        exclude module: "fly-safe-database"
+    }
+    compileOnly "com.dji:dji-sdk-provided:4.18"
+    implementation "androidx.appcompat:appcompat:1.6.1"
+    implementation "androidx.core:core-ktx:1.9.0"
+    // The DJI SDK's own login dialog is built with ConstraintLayout but does not bring it along.
+    implementation "androidx.constraintlayout:constraintlayout:2.1.4"
+}
