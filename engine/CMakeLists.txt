@@ -38,6 +38,31 @@ FetchContent_MakeAvailable(rerun_sdk)
 add_executable(lpd_sim apps/sim_main.cpp)
 target_link_libraries(lpd_sim PRIVATE lpd_core lpd_net rerun_sdk lpd_warnings)
 
+# OpenCV for the camera: built from source once, limited to the modules the tracker uses.
+set(BUILD_LIST "core,imgproc,imgcodecs,videoio,highgui" CACHE STRING "" FORCE)
+foreach(option BUILD_SHARED_LIBS BUILD_WITH_STATIC_CRT BUILD_TESTS BUILD_PERF_TESTS BUILD_EXAMPLES BUILD_opencv_apps
+               BUILD_JAVA BUILD_opencv_python3 WITH_FFMPEG WITH_IPP WITH_ADE WITH_OPENEXR WITH_TIFF WITH_WEBP
+               WITH_JASPER WITH_OPENJPEG WITH_ITT WITH_OPENCL WITH_PROTOBUF WITH_QUIRC WITH_LAPACK WITH_EIGEN)
+    set(${option} OFF CACHE BOOL "" FORCE)
+endforeach()
+FetchContent_Declare(opencv
+    URL https://github.com/opencv/opencv/archive/refs/tags/4.10.0.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(opencv)
+
+# Finding the LED in camera images. Separate from lpd_core, which stays free of OpenCV.
+add_library(lpd_tracking src/led_tracker.cpp)
+target_include_directories(lpd_tracking PUBLIC include)
+# OpenCV built inside this project does not publish its header folders, so they are listed here.
+target_include_directories(lpd_tracking SYSTEM PUBLIC "${CMAKE_BINARY_DIR}" "${opencv_SOURCE_DIR}/include")
+foreach(module core imgproc imgcodecs videoio highgui)
+    target_include_directories(lpd_tracking SYSTEM PUBLIC "${opencv_SOURCE_DIR}/modules/${module}/include")
+endforeach()
+target_link_libraries(lpd_tracking PUBLIC opencv_core opencv_imgproc PRIVATE lpd_warnings)
+
+add_executable(lpd_tracker apps/tracker_main.cpp)
+target_link_libraries(lpd_tracker PRIVATE lpd_tracking lpd_net opencv_imgcodecs opencv_videoio opencv_highgui lpd_warnings)
+
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()

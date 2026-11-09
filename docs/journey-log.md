@@ -90,3 +90,18 @@ red. The address of the ESP is still fixed in the app.
 The drone also reported `IMU calibration required`, a gyroscope bias error and `RC GPS error` after about 40 minutes
 switched on indoors. The gyroscope warning cleared within a second after an app restart. Cause unknown; to be checked
 after a cool-down, before the first flight.
+
+## 2026-11-09: the camera finds the LED
+
+A dark room means the Mini 2 cannot hold its position by itself, so a webcam tracker comes before the first flight.
+Built `lpd_tracker` in C++ with OpenCV. It passed its 8 tests on generated images, then failed on the real camera.
+
+- First real run: "LED found in 150 of 150 frames", but the crosshair was on a chair. Finding something bright is not
+  the same as finding the LED.
+- With the room lights on, a lit door merged with the strip into one shape and pulled the crosshair away from it.
+- With the main lights off, the tracker followed the strip nicely when moved by hand.
+- The delay test first failed: with the LED off, a hand and a shiny object still counted as LED light. Exposure -13
+  with threshold 245 fixed that.
+- Delay from "LED on" to "camera sees it": median 136 ms, fastest 87 ms, slowest 273 ms. 15 of 20 trials were valid;
+  in the other 5 the LED was not seen within 2 s, cause unknown. This includes the WiFi trip to the ESP.
+- Tested by hand only, with no drone involved.
