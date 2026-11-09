@@ -105,3 +105,18 @@ Built `lpd_tracker` in C++ with OpenCV. It passed its 8 tests on generated image
 - Delay from "LED on" to "camera sees it": median 136 ms, fastest 87 ms, slowest 273 ms. 15 of 20 trials were valid;
   in the other 5 the LED was not seen within 2 s, cause unknown. This includes the WiFi trip to the ESP.
 - Tested by hand only, with no drone involved.
+
+## 2026-11-09: first flight, and the first commands from code in the air
+
+Indoors, in a dark room. The drone warned `DARK_NEED_GPS`: too dark for its downward sensors, and no GPS indoors, so
+it could not hold its position. I asked whether the SDK could override that. It cannot, and it should not: the
+warning describes a physical limit, not a software rule.
+
+- Fix: a lamp low on the floor, aimed under the drone and away from the camera. The warning cleared.
+- Took off and hovered by hand with the remote. It held its position well.
+- From code, in the air: the 30 cm nudge (right and back), then 50 cm left and back, both at 0.15 m/s. DJI accepted
+  Virtual Stick, every step ran, and control went back to the remote each time.
+- Not yet recorded: which way the drone actually moved, and how far. That decides whether left and right are
+  swapped, and must be checked before the camera correction is built.
+- The battery dropped from 51% to 38% during the two code runs and the hover.
+- Side effect: the tracker leaves the webcam on manual, very dark exposure, so other apps got a dark image.
