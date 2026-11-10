@@ -116,7 +116,7 @@ warning describes a physical limit, not a software rule.
 - Took off and hovered by hand with the remote. It held its position well.
 - From code, in the air: the 30 cm nudge (right and back), then 50 cm left and back, both at 0.15 m/s. DJI accepted
   Virtual Stick, every step ran, and control went back to the remote each time.
-- Not yet recorded: which way the drone actually moved, and how far. That decides whether left and right are
+- The drone moved when commanded. Not yet recorded: exactly which way and how far. That decides whether left and right are
   swapped, and must be checked before the camera correction is built.
 - The battery dropped from 51% to 38% during the two code runs and the hover.
 - Side effect: the tracker leaves the webcam on manual, very dark exposure, so other apps got a dark image.

@@ -28,7 +28,7 @@ control: that is the next test.
 | Delay from LED on to camera seeing it | Measured | Median 136 ms (87 to 273 ms), 15 of 20 trials valid, includes WiFi to the ESP |
 | Starting the motors from code | Works on the ground | Idle for 3 s, then off; the propellers were seen spinning and stopping; the drone stayed on the ground |
 | Speed commands from code in flight | Accepted by the drone | Nudges of 30 cm and 50 cm ran while hovering indoors; Virtual Stick on and off worked |
-| Moving the drone from code | **Not confirmed yet** | Direction and distance of the nudges not yet recorded |
+| Moving the drone from code | Works on hardware | It moved when commanded and came under remote control again; exact direction and distance not measured yet |
 | Camera tracking, calibration, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |
 
 ## How the system works
