@@ -22,9 +22,9 @@ ShowSample sample(const Show& show, double time_s) {
     }
 
     // `next` is the first waypoint after time_s, so we are on the segment [next - 1, next].
-    const auto next = std::upper_bound(
-        wps.begin(), wps.end(), time_s,
-        [](double t, const Waypoint& waypoint) { return t < waypoint.time_s; });
+    const auto next =
+        std::upper_bound(wps.begin(), wps.end(), time_s,
+                         [](double t, const Waypoint& waypoint) { return t < waypoint.time_s; });
     const Waypoint& from = *(next - 1);
     const Waypoint& to = *next;
 
@@ -65,7 +65,7 @@ StrokeShow make_stroke_show(const std::vector<Stroke>& strokes, const Vec3& star
     for (const Stroke& stroke : strokes) {
         if (stroke.points_m.size() < 2) continue;
         move_to(stroke.points_m.front(), params.travel_speed_mps, kLedOff);  // travel, dark
-        time_s += params.settle_s;                                           // settle, then light on
+        time_s += params.settle_s;  // settle, then light on
         wps.push_back({time_s, stroke.points_m.front(), stroke.color});
 
         const double start_s = time_s;

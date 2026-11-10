@@ -1,7 +1,8 @@
 // lpd_tracker: finds the LED in the webcam image, live.
 //
-//   lpd_tracker [--camera N] [--threshold 0-255] [--exposure VALUE] [--frames N] [--save FILE] [--no-window]
-//   lpd_tracker --latency --esp IP    measures the delay from "LED on" to "camera sees it"
+// Live view:   lpd_tracker [--camera N] [--threshold 0-255] [--exposure VALUE] [--frames N]
+//                          [--save FILE] [--no-window]
+// Delay test:  lpd_tracker --latency --esp IP   (time from "LED on" to "camera sees it")
 //
 // Reads the camera only, and with --latency switches the light. It never talks to the drone.
 
@@ -9,15 +10,14 @@
 #include <chrono>
 #include <cstdint>
 #include <iostream>
-#include <optional>
-#include <string>
-#include <string_view>
-#include <vector>
-
 #include <opencv2/highgui.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/videoio.hpp>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "lpd/color.hpp"
 #include "lpd/led_tracker.hpp"
@@ -54,15 +54,24 @@ std::optional<Options> parse(int argc, char** argv) {
         const char* value = i + 1 < argc ? argv[i + 1] : nullptr;
         const auto needs_value = arg != "--no-window" && arg != "--latency";
         if (needs_value && value == nullptr) return std::nullopt;
-        if (arg == "--camera") options.camera = std::stoi(value);
-        else if (arg == "--threshold") options.tracker.brightness_threshold = std::stoi(value);
-        else if (arg == "--exposure") options.exposure = std::stod(value);
-        else if (arg == "--frames") options.frames = std::stoi(value);
-        else if (arg == "--esp") options.esp = value;
-        else if (arg == "--save") options.save = value;
-        else if (arg == "--no-window") options.window = false;
-        else if (arg == "--latency") options.latency = true;
-        else return std::nullopt;
+        if (arg == "--camera")
+            options.camera = std::stoi(value);
+        else if (arg == "--threshold")
+            options.tracker.brightness_threshold = std::stoi(value);
+        else if (arg == "--exposure")
+            options.exposure = std::stod(value);
+        else if (arg == "--frames")
+            options.frames = std::stoi(value);
+        else if (arg == "--esp")
+            options.esp = value;
+        else if (arg == "--save")
+            options.save = value;
+        else if (arg == "--no-window")
+            options.window = false;
+        else if (arg == "--latency")
+            options.latency = true;
+        else
+            return std::nullopt;
         if (needs_value) ++i;
     }
     if (options.latency && options.esp.empty()) return std::nullopt;
@@ -76,11 +85,13 @@ bool open_camera(cv::VideoCapture& camera, const Options& options) {
     camera.set(cv::CAP_PROP_FRAME_HEIGHT, options.height);
     camera.set(cv::CAP_PROP_FPS, options.fps);
     camera.set(cv::CAP_PROP_BUFFERSIZE, 1);  // an old frame in a queue is added delay
-    camera.set(cv::CAP_PROP_AUTO_EXPOSURE, 0.25);  // manual: auto exposure would brighten the room and blur the LED
+    camera.set(cv::CAP_PROP_AUTO_EXPOSURE,
+               0.25);  // manual: auto exposure would brighten the room and blur the LED
     camera.set(cv::CAP_PROP_EXPOSURE, options.exposure);
-    std::cout << "Camera " << options.camera << ": " << camera.get(cv::CAP_PROP_FRAME_WIDTH) << " x "
-              << camera.get(cv::CAP_PROP_FRAME_HEIGHT) << ", requested " << options.fps << " fps, driver reports "
-              << camera.get(cv::CAP_PROP_FPS) << ", exposure " << camera.get(cv::CAP_PROP_EXPOSURE) << "\n";
+    std::cout << "Camera " << options.camera << ": " << camera.get(cv::CAP_PROP_FRAME_WIDTH)
+              << " x " << camera.get(cv::CAP_PROP_FRAME_HEIGHT) << ", requested " << options.fps
+              << " fps, driver reports " << camera.get(cv::CAP_PROP_FPS) << ", exposure "
+              << camera.get(cv::CAP_PROP_EXPOSURE) << "\n";
     return true;
 }
 
@@ -115,8 +126,11 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
         const auto elapsed = std::chrono::duration<double>(Clock::now() - window_start).count();
         if (elapsed >= 1.0) {
             std::cout << window_frames / elapsed << " fps  ";
-            if (led) std::cout << "LED at (" << led->x_px << ", " << led->y_px << "), area " << led->area_px << " px\n";
-            else std::cout << "no LED\n";
+            if (led)
+                std::cout << "LED at (" << led->x_px << ", " << led->y_px << "), area "
+                          << led->area_px << " px\n";
+            else
+                std::cout << "no LED\n";
             window_frames = 0;
             window_start = Clock::now();
         }
@@ -175,12 +189,14 @@ int run_latency(cv::VideoCapture& camera, const Options& options) {
     light.send(lpd::kLedOff);
 
     if (delays_ms.empty()) {
-        std::cerr << "No valid measurements. Is the LED on, in view, and is the room dark enough?\n";
+        std::cerr
+            << "No valid measurements. Is the LED on, in view, and is the room dark enough?\n";
         return 1;
     }
     std::sort(delays_ms.begin(), delays_ms.end());
-    std::cout << delays_ms.size() << " valid trials. Fastest " << delays_ms.front() << " ms, median "
-              << delays_ms[delays_ms.size() / 2] << " ms, slowest " << delays_ms.back() << " ms\n"
+    std::cout << delays_ms.size() << " valid trials. Fastest " << delays_ms.front()
+              << " ms, median " << delays_ms[delays_ms.size() / 2] << " ms, slowest "
+              << delays_ms.back() << " ms\n"
               << "Includes the WiFi trip to the ESP and up to one frame of waiting.\n";
     return 0;
 }
@@ -190,8 +206,8 @@ int run_latency(cv::VideoCapture& camera, const Options& options) {
 int main(int argc, char** argv) {
     const auto options = parse(argc, argv);
     if (!options) {
-        std::cerr << "Usage: lpd_tracker [--camera N] [--threshold 0-255] [--exposure VALUE] [--frames N] "
-                     "[--save FILE] [--no-window] [--latency --esp IP]\n";
+        std::cerr << "Usage: lpd_tracker [--camera N] [--threshold 0-255] [--exposure VALUE] "
+                     "[--frames N] [--save FILE] [--no-window] [--latency --esp IP]\n";
         return 2;
     }
     cv::VideoCapture camera;

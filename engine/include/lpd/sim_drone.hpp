@@ -18,7 +18,7 @@ struct SimDroneParams {
 // A point-mass drone that is steered with velocity commands, like Virtual Stick.
 // The simulation advances in fixed time steps, so the same inputs always give the same flight.
 class SimDrone {
-public:
+  public:
     SimDrone(const SimDroneParams& params, const Vec3& start_position_m, double time_step_s);
 
     // Advance one time step with this velocity command.
@@ -27,7 +27,7 @@ public:
     const Vec3& position_m() const { return position_m_; }
     const Vec3& velocity_mps() const { return velocity_mps_; }
 
-private:
+  private:
     SimDroneParams params_;
     double time_step_s_;
     Vec3 position_m_;

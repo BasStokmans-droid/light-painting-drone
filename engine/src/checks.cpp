@@ -35,8 +35,9 @@ std::vector<std::string> check_show(const Show& show, const Limits& limits) {
         }
         const double speed_mps = length(wps[i].position_m - wps[i - 1].position_m) / step_s;
         if (speed_mps > limits.max_speed_mps) {
-            problems.push_back(std::format("waypoint {}: {:.2f} m/s is faster than the limit of {:.2f} m/s",
-                                           i, speed_mps, limits.max_speed_mps));
+            problems.push_back(
+                std::format("waypoint {}: {:.2f} m/s is faster than the limit of {:.2f} m/s", i,
+                            speed_mps, limits.max_speed_mps));
         }
     }
     return problems;

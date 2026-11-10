@@ -8,7 +8,8 @@
 
 namespace lpd {
 
-// One point of a show: where the light should be at a moment, and which colour it has from there on.
+// One point of a show: where the light should be at a moment, and which colour it has from there
+// on.
 struct Waypoint {
     double time_s = 0.0;
     Vec3 position_m;

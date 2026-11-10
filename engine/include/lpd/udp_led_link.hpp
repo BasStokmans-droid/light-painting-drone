@@ -12,7 +12,7 @@ namespace lpd {
 // UDP is fire-and-forget: a lost packet is simply replaced by the next one, which is what we want
 // for live control.
 class UdpLedLink {
-public:
+  public:
     UdpLedLink(const std::string& ipv4_address, std::uint16_t port);
     ~UdpLedLink();
 
@@ -22,7 +22,7 @@ public:
 
     void send(Rgbw color);
 
-private:
+  private:
     struct Impl;  // the operating-system socket details live in the .cpp file
     std::unique_ptr<Impl> impl_;
 };
