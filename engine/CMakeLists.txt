@@ -9,7 +9,7 @@ add_library(lpd_core
     src/checks.cpp
     src/sim_drone.cpp
     src/controller.cpp
-    src/side_hold.cpp
+    src/axis_hold.cpp
     src/recording.cpp
 )
 target_include_directories(lpd_core PUBLIC include)

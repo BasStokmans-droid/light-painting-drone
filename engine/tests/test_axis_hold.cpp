@@ -4,7 +4,7 @@
 #include <cmath>
 #include <deque>
 
-#include "lpd/side_hold.hpp"
+#include "lpd/axis_hold.hpp"
 #include "lpd/sim_drone.hpp"
 
 TEST(SideHold, MeasuresTheScaleFromANudge) {
