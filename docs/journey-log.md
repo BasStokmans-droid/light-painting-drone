@@ -136,3 +136,13 @@ checked afterwards.
 - Up gives a negative y, because row 0 is the top of the image. Converting picture directions and pixels into the
   drone's directions and centimetres is the job of camera calibration, still to do.
 - Not yet used in flight. The CSV log has not been checked on a real run yet.
+
+## 2026-11-14: the tracker gives the camera back
+
+The tracker sets the webcam to a manual, very dark exposure, and the camera driver kept that after the program ended,
+so Discord got a dark image. The tracker now switches auto exposure back on when it stops.
+
+- Stopping with Esc, the window's close button or Ctrl+C now all end the program normally, so the reset always runs.
+  Before, the close button did not stop the tracker, and Ctrl+C skipped any clean-up.
+- Tested: ran the tracker at exposure -13, then opened another camera app. The image looked normal again.
+- Not covered: a crash, or killing the process, still leaves the camera dark.

@@ -5,9 +5,13 @@
 // Delay test:  lpd_tracker --latency --esp IP   (time from "LED on" to "camera sees it")
 //
 // Reads the camera only, and with --latency switches the light. It never talks to the drone.
+// Stop with Esc, the window's close button or Ctrl+C: all three hand the camera back on auto
+// exposure. A crash or killing the process does not.
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <format>
 #include <fstream>
@@ -33,6 +37,15 @@ using Clock = std::chrono::steady_clock;
 double seconds_since(Clock::time_point start) {
     return std::chrono::duration<double>(Clock::now() - start).count();
 }
+
+// Set by Ctrl+C. The loops check it and end normally, so the camera still gets reset.
+std::atomic<bool> g_stop_requested{false};
+
+void on_ctrl_c(int) { g_stop_requested = true; }
+
+// DirectShow's values for CAP_PROP_AUTO_EXPOSURE.
+constexpr double kManualExposure = 0.0;
+constexpr double kAutoExposure = 1.0;
 
 constexpr std::uint16_t kEspPort = 4210;
 constexpr int kLatencyTrials = 20;
@@ -95,14 +108,20 @@ bool open_camera(cv::VideoCapture& camera, const Options& options) {
     camera.set(cv::CAP_PROP_FRAME_HEIGHT, options.height);
     camera.set(cv::CAP_PROP_FPS, options.fps);
     camera.set(cv::CAP_PROP_BUFFERSIZE, 1);  // an old frame in a queue is added delay
-    camera.set(cv::CAP_PROP_AUTO_EXPOSURE,
-               0.25);  // manual: auto exposure would brighten the room and blur the LED
+    // Manual: auto exposure would brighten the room and blur the LED.
+    camera.set(cv::CAP_PROP_AUTO_EXPOSURE, kManualExposure);
     camera.set(cv::CAP_PROP_EXPOSURE, options.exposure);
     std::cout << "Camera " << options.camera << ": " << camera.get(cv::CAP_PROP_FRAME_WIDTH)
               << " x " << camera.get(cv::CAP_PROP_FRAME_HEIGHT) << ", requested " << options.fps
               << " fps, driver reports " << camera.get(cv::CAP_PROP_FPS) << ", exposure "
               << camera.get(cv::CAP_PROP_EXPOSURE) << "\n";
     return true;
+}
+
+// The camera driver keeps settings after the program ends, so without this the webcam stays
+// dark in every other app.
+void restore_auto_exposure(cv::VideoCapture& camera) {
+    camera.set(cv::CAP_PROP_AUTO_EXPOSURE, kAutoExposure);
 }
 
 cv::Point to_point(const lpd::LedDetection& led) {
@@ -173,7 +192,7 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
         log << "time_s,found,x_px,y_px,home_set,offset_x_px,offset_y_px\n";
     }
 
-    while (options.frames == 0 || frame_count < options.frames) {
+    while ((options.frames == 0 || frame_count < options.frames) && !g_stop_requested) {
         if (!camera.read(frame) || frame.empty()) {
             std::cerr << "The camera stopped sending frames.\n";
             return 1;
@@ -201,6 +220,7 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
             cv::imshow(kWindowName, frame);
             const int key = cv::waitKey(1);
             if (key == 27) break;
+            if (cv::getWindowProperty(kWindowName, cv::WND_PROP_VISIBLE) < 1) break;  // closed
             if ((key == 'h' || key == 'H') && led) {
                 home.set(*led);
                 std::cout << "Home set at (" << led->x_px << ", " << led->y_px << ")\n";
@@ -235,7 +255,7 @@ int run_latency(cv::VideoCapture& camera, const Options& options) {
     std::vector<double> delays_ms;
     cv::Mat frame;
 
-    for (int trial = 1; trial <= kLatencyTrials; ++trial) {
+    for (int trial = 1; trial <= kLatencyTrials && !g_stop_requested; ++trial) {
         if (!settle_dark(camera, options, light)) {
             std::cout << "Trial " << trial << ": another light is visible, skipped\n";
             continue;
@@ -283,5 +303,9 @@ int main(int argc, char** argv) {
         std::cerr << "Could not open camera " << options->camera << ".\n";
         return 1;
     }
-    return options->latency ? run_latency(camera, *options) : run_live(camera, *options);
+    std::signal(SIGINT, on_ctrl_c);
+    const int result =
+        options->latency ? run_latency(camera, *options) : run_live(camera, *options);
+    restore_auto_exposure(camera);
+    return result;
 }
