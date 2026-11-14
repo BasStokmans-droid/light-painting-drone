@@ -146,3 +146,18 @@ so Discord got a dark image. The tracker now switches auto exposure back on when
   Before, the close button did not stop the tracker, and Ctrl+C skipped any clean-up.
 - Tested: ran the tracker at exposure -13, then opened another camera app. The image looked normal again.
 - Not covered: a crash, or killing the process, still leaves the camera dark.
+
+## 2026-11-14: the tracker can steer sideways (not flown yet)
+
+The first closed loop: the camera tells the drone where to go. Space takes control from the remote, N nudges the
+drone 30 cm right, and the tracker checks how the LED moved. That gives both the direction (the camera sees the drone
+mirrored) and the scale in pixels per metre. If the LED moved too little, or more up and down than sideways, it
+refuses and only hovers. Otherwise it steers back to home, sideways only, at most 0.2 m/s.
+
+- The controller is the existing proportional one from the simulator, reused.
+- Simulation only so far: with 0.14 s of camera delay, the hold settles at home without swinging past it. With a
+  steady draft it stops about 6 cm short (drift divided by gain), the known weakness of a P controller.
+- The socket code moved into one `UdpSender`, shared by the LED link and the new link to the tablet.
+- Control goes back to the remote on every normal way out: Space, Esc, the close button, Ctrl+C, or an error.
+- 55 engine tests pass. Not yet tested against the tablet or the drone.
+- Snag: after the CMake files changed, the build linked against stale project files. Regenerating fixed it.
