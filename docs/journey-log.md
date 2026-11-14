@@ -161,3 +161,24 @@ refuses and only hovers. Otherwise it steers back to home, sideways only, at mos
 - Control goes back to the remote on every normal way out: Space, Esc, the close button, Ctrl+C, or an error.
 - 55 engine tests pass. Not yet tested against the tablet or the drone.
 - Snag: after the CMake files changed, the build linked against stale project files. Regenerating fixed it.
+
+## 2026-11-14: first flight with the camera in the loop
+
+Indoors in a dark room, with the floor lamp under the drone. Taken off and landed with the remote; in between the
+tracker had control. The first attempt did nothing: N was pressed without taking control with Space first, and the
+log showed that no command was ever sent. The ground dry run before it had already worked: Virtual Stick on, nudge,
+then "refused", which is right for a drone that cannot move.
+
+Then 8 nudges in flight. Every one passed the check, and in every one the LED moved left in the picture when the drone
+was told to go right: the mirror image, the same sign each time, and sideways rather than up or down.
+
+- Scale from the nudges: 415 to 577 px per metre when the nudge started close to home. One nudge started 142 px off
+  home while the drone was drifting, and measured only 233 px per metre. The scale assumes the drone moved the full
+  30 cm it was told to; that distance is still not measured.
+- Coming back: after each nudge the hold steered the drone back to within 20 px of home in 1.3 to 1.8 s, at the
+  0.2 m/s cap at first. It went up to 44 px past home before settling.
+- Holding: after the first 4 s, the LED stayed within 21 px left and 29 px right of home. The longest hold, 39 s,
+  stayed between -10 and +24 px. It often sat 10 to 20 px to one side, the P controller's known steady offset.
+- For comparison, with Virtual Stick on and zero speed (no hold), the drone drifted up to 400 px in 3 minutes.
+- Once the LED was lost for about 1.5 s. The tracker sent zero speed and picked it up again.
+- Sideways only. Up and down, and forward and back, were left to the drone's own hover.

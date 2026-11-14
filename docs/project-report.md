@@ -25,12 +25,13 @@ control: that is the next test.
 | Virtual Stick accepted by the Mini 2 | Works on the ground | Switched on and off from code, zero speed, not flying |
 | Colour wheel on the tablet drives the light | Works on hardware | Tapped red on the wheel, the strip turned red |
 | Webcam finds the LED | Works on hardware, by hand, in a dark room | Follows the strip; needs the main lights off; not yet tested on the drone |
-| Home point: offset from a saved spot, on screen and in a CSV log | Works by hand | Orange line follows the LED; offset is in camera pixels, not yet in the drone's directions; not yet used in flight |
+| Home point: offset from a saved spot, on screen and in a CSV log | Works on hardware | Used in flight to measure the nudges and the hold; offset is in camera pixels |
 | Delay from LED on to camera seeing it | Measured | Median 136 ms (87 to 273 ms), 15 of 20 trials valid, includes WiFi to the ESP |
 | Starting the motors from code | Works on the ground | Idle for 3 s, then off; the propellers were seen spinning and stopping; the drone stayed on the ground |
 | Speed commands from code in flight | Accepted by the drone | Nudges of 30 cm and 50 cm ran while hovering indoors; Virtual Stick on and off worked |
-| Moving the drone from code | Works on hardware | It moved when commanded and came under remote control again; exact direction and distance not measured yet |
-| Camera tracking, calibration, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |
+| Moving the drone from code | Works on hardware | 8 nudges right, each seen by the camera as a sideways move in the same direction; the distance in centimetres is not measured yet |
+| Holding the drone at home with the camera, sideways | Works on hardware, indoors | Back within 20 px of home 1.3 to 1.8 s after each nudge; then held within -21 to +29 px, longest 39 s. Without the hold it drifted up to 400 px |
+| Camera calibration, up/down and forward/back hold, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |
 
 ## How the system works
 
