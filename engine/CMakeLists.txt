@@ -9,6 +9,7 @@ add_library(lpd_core
     src/checks.cpp
     src/sim_drone.cpp
     src/controller.cpp
+    src/side_hold.cpp
     src/recording.cpp
 )
 target_include_directories(lpd_core PUBLIC include)
@@ -18,6 +19,7 @@ target_compile_definitions(lpd_core PRIVATE LPD_VERSION="${PROJECT_VERSION}")
 
 # Talking to hardware over the network (the ESP32 light now, the drone bridge later).
 add_library(lpd_net
+    src/udp_sender.cpp
     src/udp_led_link.cpp
 )
 target_link_libraries(lpd_net PUBLIC lpd_core PRIVATE lpd_warnings)
@@ -51,14 +53,14 @@ FetchContent_Declare(opencv
 FetchContent_MakeAvailable(opencv)
 
 # Finding the LED in camera images. Separate from lpd_core, which stays free of OpenCV.
-add_library(lpd_tracking src/led_tracker.cpp)
+add_library(lpd_tracking src/led_tracker.cpp src/hold_session.cpp)
 target_include_directories(lpd_tracking PUBLIC include)
 # OpenCV built inside this project does not publish its header folders, so they are listed here.
 target_include_directories(lpd_tracking SYSTEM PUBLIC "${CMAKE_BINARY_DIR}" "${opencv_SOURCE_DIR}/include")
 foreach(module core imgproc imgcodecs videoio highgui)
     target_include_directories(lpd_tracking SYSTEM PUBLIC "${opencv_SOURCE_DIR}/modules/${module}/include")
 endforeach()
-target_link_libraries(lpd_tracking PUBLIC opencv_core opencv_imgproc PRIVATE lpd_warnings)
+target_link_libraries(lpd_tracking PUBLIC lpd_core opencv_core opencv_imgproc PRIVATE lpd_warnings)
 
 add_executable(lpd_tracker apps/tracker_main.cpp)
 target_link_libraries(lpd_tracker PRIVATE lpd_tracking lpd_net opencv_imgcodecs opencv_videoio opencv_highgui lpd_warnings)

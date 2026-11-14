@@ -146,3 +146,39 @@ so Discord got a dark image. The tracker now switches auto exposure back on when
   Before, the close button did not stop the tracker, and Ctrl+C skipped any clean-up.
 - Tested: ran the tracker at exposure -13, then opened another camera app. The image looked normal again.
 - Not covered: a crash, or killing the process, still leaves the camera dark.
+
+## 2026-11-14: the tracker can steer sideways (not flown yet)
+
+The first closed loop: the camera tells the drone where to go. Space takes control from the remote, N nudges the
+drone 30 cm right, and the tracker checks how the LED moved. That gives both the direction (the camera sees the drone
+mirrored) and the scale in pixels per metre. If the LED moved too little, or more up and down than sideways, it
+refuses and only hovers. Otherwise it steers back to home, sideways only, at most 0.2 m/s.
+
+- The controller is the existing proportional one from the simulator, reused.
+- Simulation only so far: with 0.14 s of camera delay, the hold settles at home without swinging past it. With a
+  steady draft it stops about 6 cm short (drift divided by gain), the known weakness of a P controller.
+- The socket code moved into one `UdpSender`, shared by the LED link and the new link to the tablet.
+- Control goes back to the remote on every normal way out: Space, Esc, the close button, Ctrl+C, or an error.
+- 55 engine tests pass. Not yet tested against the tablet or the drone.
+- Snag: after the CMake files changed, the build linked against stale project files. Regenerating fixed it.
+
+## 2026-11-14: first flight with the camera in the loop
+
+Indoors in a dark room, with the floor lamp under the drone. Taken off and landed with the remote; in between the
+tracker had control. The first attempt did nothing: N was pressed without taking control with Space first, and the
+log showed that no command was ever sent. The ground dry run before it had already worked: Virtual Stick on, nudge,
+then "refused", which is right for a drone that cannot move.
+
+Then 8 nudges in flight. Every one passed the check, and in every one the LED moved left in the picture when the drone
+was told to go right: the mirror image, the same sign each time, and sideways rather than up or down.
+
+- Scale from the nudges: 415 to 577 px per metre when the nudge started close to home. One nudge started 142 px off
+  home while the drone was drifting, and measured only 233 px per metre. The scale assumes the drone moved the full
+  30 cm it was told to; that distance is still not measured.
+- Coming back: after each nudge the hold steered the drone back to within 20 px of home in 1.3 to 1.8 s, at the
+  0.2 m/s cap at first. It went up to 44 px past home before settling.
+- Holding: after the first 4 s, the LED stayed within 21 px left and 29 px right of home. The longest hold, 39 s,
+  stayed between -10 and +24 px. It often sat 10 to 20 px to one side, the P controller's known steady offset.
+- For comparison, with Virtual Stick on and zero speed (no hold), the drone drifted up to 400 px in 3 minutes.
+- Once the LED was lost for about 1.5 s. The tracker sent zero speed and picked it up again.
+- Sideways only. Up and down, and forward and back, were left to the drone's own hover.
