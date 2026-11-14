@@ -15,13 +15,12 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <rerun.hpp>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
-
-#include <rerun.hpp>
 
 #include "lpd/checks.hpp"
 #include "lpd/controller.hpp"
@@ -83,7 +82,7 @@ rerun::Color to_rerun(lpd::Rgbw c) {
 
 // The optional Rerun debug view. Kept separate so the main loop reads as the flight itself.
 class RerunView {
-public:
+  public:
     explicit RerunView(const lpd::Show& show) : rec_("light_painting_drone") {
         rec_.spawn().exit_on_failure();
         rec_.log_static("world", rerun::ViewCoordinates::RIGHT_HAND_Z_UP);
@@ -93,7 +92,8 @@ public:
                                 static_cast<float>(wp.position_m.y),
                                 static_cast<float>(wp.position_m.z));
         }
-        const std::vector<rerun::components::LineStrip3D> plan{rerun::components::LineStrip3D(points)};
+        const std::vector<rerun::components::LineStrip3D> plan{
+            rerun::components::LineStrip3D(points)};
         rec_.log_static("world/plan", rerun::LineStrips3D(plan)
                                           .with_colors({rerun::Color(120, 120, 120)})
                                           .with_radii({0.005f}));
@@ -113,12 +113,13 @@ public:
             trail_colors_.push_back(to_rerun(frame.led));
         }
         if (step % kTrailEverySteps == 0) {
-            rec_.log("world/light_trail",
-                     rerun::Points3D(trail_points_).with_colors(trail_colors_).with_radii({0.025f}));
+            rec_.log(
+                "world/light_trail",
+                rerun::Points3D(trail_points_).with_colors(trail_colors_).with_radii({0.025f}));
         }
     }
 
-private:
+  private:
     rerun::RecordingStream rec_;
     std::vector<rerun::Position3D> trail_points_;
     std::vector<rerun::Color> trail_colors_;
@@ -147,8 +148,8 @@ int main(int argc, char** argv) {
     recording.cues.push_back({"Settle", show.duration_s(), show.duration_s() + kSettleTimeS});
 
     // 2. Check it before flying.
-    const lpd::Limits limits{.max_speed_mps = 1.5, .area_min_m = {-2.0, -2.0, 0.3},
-                             .area_max_m = {2.0, 2.0, 3.0}};
+    const lpd::Limits limits{
+        .max_speed_mps = 1.5, .area_min_m = {-2.0, -2.0, 0.3}, .area_max_m = {2.0, 2.0, 3.0}};
     if (const auto problems = lpd::check_show(show, limits); !problems.empty()) {
         std::cerr << "Show rejected:\n";
         for (const auto& problem : problems) std::cerr << "  - " << problem << '\n';
@@ -196,8 +197,8 @@ int main(int argc, char** argv) {
     }
     if (led) led->send(lpd::kLedOff);
 
-    std::cout << "Done. Max error: " << max_error_m * 100.0 << " cm, mean error: "
-              << sum_error_m / (total_steps + 1) * 100.0 << " cm\n";
+    std::cout << "Done. Max error: " << max_error_m * 100.0
+              << " cm, mean error: " << sum_error_m / (total_steps + 1) * 100.0 << " cm\n";
 
     if (!lpd::save_json(recording, options->record_path)) {
         std::cerr << "Could not write the recording to " << options->record_path << '\n';

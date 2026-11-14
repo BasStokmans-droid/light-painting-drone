@@ -1,9 +1,8 @@
 #include "lpd/led_tracker.hpp"
 
 #include <cstdint>
-#include <vector>
-
 #include <opencv2/imgproc.hpp>
+#include <vector>
 
 namespace lpd {
 
@@ -64,12 +63,15 @@ std::optional<LedDetection> find_led(const cv::Mat& bgr_frame, const TrackerConf
     const Candidate* best = nullptr;
     for (std::size_t i = 1; i < candidates.size(); ++i) {
         const Candidate& candidate = candidates[i];
-        if (candidate.area_px < config.min_area_px || candidate.area_px > config.max_area_px) continue;
-        if (best == nullptr || candidate.total_brightness > best->total_brightness) best = &candidate;
+        if (candidate.area_px < config.min_area_px || candidate.area_px > config.max_area_px)
+            continue;
+        if (best == nullptr || candidate.total_brightness > best->total_brightness)
+            best = &candidate;
     }
     if (best == nullptr) return std::nullopt;
 
-    return LedDetection{best->sum_x / best->total_brightness, best->sum_y / best->total_brightness, best->area_px};
+    return LedDetection{best->sum_x / best->total_brightness, best->sum_y / best->total_brightness,
+                        best->area_px};
 }
 
 }  // namespace lpd

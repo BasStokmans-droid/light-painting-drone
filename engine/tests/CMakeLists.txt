@@ -23,6 +23,6 @@ target_link_libraries(lpd_core_tests PRIVATE lpd_core lpd_warnings GTest::gtest_
 include(GoogleTest)
 gtest_discover_tests(lpd_core_tests)
 
-add_executable(lpd_tracking_tests test_led_tracker.cpp)
+add_executable(lpd_tracking_tests test_led_tracker.cpp test_home_point.cpp)
 target_link_libraries(lpd_tracking_tests PRIVATE lpd_tracking lpd_warnings GTest::gtest_main)
 gtest_discover_tests(lpd_tracking_tests)

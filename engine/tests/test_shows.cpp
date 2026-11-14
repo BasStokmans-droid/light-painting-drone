@@ -44,8 +44,8 @@ TEST(StrokeShow, CueCoversTheTimeTheLightIsOn) {
 }
 
 TEST(Shows, FoxCanBeFlownInTheRoom) {
-    const lpd::Limits room{.max_speed_mps = 1.5, .area_min_m = {-2.0, -2.0, 0.3},
-                           .area_max_m = {2.0, 2.0, 3.0}};
+    const lpd::Limits room{
+        .max_speed_mps = 1.5, .area_min_m = {-2.0, -2.0, 0.3}, .area_max_m = {2.0, 2.0, 3.0}};
     EXPECT_TRUE(lpd::check_show(lpd::fox_show().show, room).empty());
 }
 
