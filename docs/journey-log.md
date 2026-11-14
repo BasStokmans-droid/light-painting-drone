@@ -105,3 +105,19 @@ Built `lpd_tracker` in C++ with OpenCV. It passed its 8 tests on generated image
 - Delay from "LED on" to "camera sees it": median 136 ms, fastest 87 ms, slowest 273 ms. 15 of 20 trials were valid;
   in the other 5 the LED was not seen within 2 s, cause unknown. This includes the WiFi trip to the ESP.
 - Tested by hand only, with no drone involved.
+
+## 2026-11-14: a home point for the tracker
+
+To see whether the drone drifts, and how far a nudge really moves it, the tracker needs a fixed starting point.
+Pressing H in `lpd_tracker` now saves where the LED is. An orange cross marks that spot, and a line with the offset in
+pixels runs from it to the LED. With `--log FILE`, every frame is also written to a CSV file, so a flight can be
+checked afterwards.
+
+- Built step by step, with 3 new tests for the home point. All 42 engine tests pass.
+- Tried by hand: the orange line followed the LED.
+- First version called the offset "right" and "down". Moving the drone to its own right by hand gave a negative
+  "right". The maths was correct, but the camera faces the drone and sees it mirrored, so the drone's right is the
+  picture's left. Renamed the offset to x and y in the picture, and wrote down which way they grow.
+- Up gives a negative y, because row 0 is the top of the image. Converting picture directions and pixels into the
+  drone's directions and centimetres is the job of camera calibration, still to do.
+- Not yet used in flight. The CSV log has not been checked on a real run yet.

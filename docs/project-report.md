@@ -25,6 +25,7 @@ control: that is the next test.
 | Virtual Stick accepted by the Mini 2 | Works on the ground | Switched on and off from code, zero speed, not flying |
 | Colour wheel on the tablet drives the light | Works on hardware | Tapped red on the wheel, the strip turned red |
 | Webcam finds the LED | Works on hardware, by hand, in a dark room | Follows the strip; needs the main lights off; not yet tested on the drone |
+| Home point: offset from a saved spot, on screen and in a CSV log | Works by hand | Orange line follows the LED; offset is in camera pixels, not yet in the drone's directions; not yet used in flight |
 | Delay from LED on to camera seeing it | Measured | Median 136 ms (87 to 273 ms), 15 of 20 trials valid, includes WiFi to the ESP |
 | Starting the motors from code | Works on the ground | Idle for 3 s, then off; the propellers were seen spinning and stopping; the drone stayed on the ground |
 | Moving the drone from code | **Not done yet** | Requires the drone to be airborne |
