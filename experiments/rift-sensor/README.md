@@ -165,6 +165,7 @@ check its signature (`gpg --verify`, with the keys from libusb's `KEYS` file), a
 cmake -S experiments/rift-sensor -B build/rift-sensor
 cmake --build build/rift-sensor --config Release
 build\rift-sensor\Release\rift_probe.exe
+build\rift-sensor\Release\rift_view.exe
 ```
 
 ## Sources and licence
