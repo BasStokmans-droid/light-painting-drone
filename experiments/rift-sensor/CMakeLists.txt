@@ -21,3 +21,10 @@ target_link_libraries(rift_probe PRIVATE libusb)
 if(MSVC)
     target_compile_options(rift_probe PRIVATE /W4 /WX /permissive- /utf-8)
 endif()
+
+# rift_capture: starts the picture stream and saves a few frames (needs WinUSB on the sensor).
+add_executable(rift_capture rift_capture.cpp)
+target_link_libraries(rift_capture PRIVATE libusb)
+if(MSVC)
+    target_compile_options(rift_capture PRIVATE /W4 /WX /permissive- /utf-8)
+endif()

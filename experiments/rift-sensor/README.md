@@ -91,6 +91,20 @@ Each step is tried and written down here before the next one.
   (subclass 2, video streaming). 1024 bytes per packet at USB 3 speed; the open driver asks for 3072, which fits
   USB 3's bursts of up to three packets.
 
+### 2026-11-19, later: WinUSB on the sensor, first stream attempt
+
+- Zadig (2.9.788) put WinUSB on "CV1 External Camera (Interface 0)", USB ID 2833 0211; there was no separate
+  interface 1 entry. Windows now lists it under USB devices with service WinUSB (installed by libwdi).
+  (Zadig was first pointed at the wrong device by accident: an interface of the G502 mouse that had no driver.)
+- `rift_capture --open-only`: opening the sensor and claiming both interfaces works.
+- The UVC stream setup works. Asked for frame 4 at 19.2 ms with 3072-byte payloads; the sensor answered with frame 4
+  (1280 x 960, 1,228,800 bytes), **20 ms per frame (50 a second)** and 8192-byte payloads.
+- **The picture stream fails.** Every isochronous transfer comes back from Windows with error 87, "The parameter is
+  incorrect": 8 at once, and also one at a time. libusb retries each one with "continue stream" off; that fails too.
+  This matches a known problem with WinUSB isochronous transfers (libusb issue #1099), where the fix was the
+  libusbK driver instead of WinUSB. libusb can use libusbK too. Next: put libusbK on the sensor with Zadig.
+- Nothing has been written to the image sensor chip yet.
+
 ## How to build
 
 libusb is not in git. To get it: download `libusb-1.0.30.7z` from <https://github.com/libusb/libusb/releases/tag/v1.0.30>,

@@ -54,11 +54,11 @@ void print_layout(libusb_device* device, const libusb_device_descriptor& info) {
         const libusb_interface& interface = config->interface[i];
         for (int a = 0; a < interface.num_altsetting; ++a) {
             const libusb_interface_descriptor& setting = interface.altsetting[a];
-            std::printf("  interface %u, alternate setting %u: class 0x%02x, subclass 0x%02x, %u "
-                        "endpoints\n",
-                        setting.bInterfaceNumber, setting.bAlternateSetting,
-                        setting.bInterfaceClass, setting.bInterfaceSubClass,
-                        setting.bNumEndpoints);
+            std::printf(
+                "  interface %u, alternate setting %u: class 0x%02x, subclass 0x%02x, %u "
+                "endpoints\n",
+                setting.bInterfaceNumber, setting.bAlternateSetting, setting.bInterfaceClass,
+                setting.bInterfaceSubClass, setting.bNumEndpoints);
             for (int e = 0; e < setting.bNumEndpoints; ++e) {
                 const libusb_endpoint_descriptor& endpoint = setting.endpoint[e];
                 std::printf("    endpoint 0x%02x (%s), %s, max packet %u bytes\n",
