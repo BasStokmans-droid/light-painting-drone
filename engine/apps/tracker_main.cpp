@@ -45,6 +45,7 @@
 #include "lpd/dark_predictor.hpp"
 #include "lpd/hold_session.hpp"
 #include "lpd/home_point.hpp"
+#include "lpd/led_lock.hpp"
 #include "lpd/led_tracker.hpp"
 #include "lpd/motion_detector.hpp"
 #include "lpd/position_fusion.hpp"
@@ -369,6 +370,7 @@ struct View {
     std::vector<lpd::PixelOffset> drone_candidates;  // what differs from the empty room
     std::optional<lpd::FusedPosition> position;      // the LED, or the drone standing in
     lpd::HomePoint home;
+    lpd::LedLock led_lock;  // which bright spot is the LED: not a lamp, not its reflection
     lpd::MotionDetector motion;
     lpd::PositionFusion fusion;
     lpd::DarkPredictor predictor;
@@ -379,7 +381,15 @@ struct View {
 
 // Looks at this frame: the LED, the drone, and the position they give together, then the guess.
 void look(View& view, const lpd::TrackerConfig& tracker, double now_s) {
-    view.led = lpd::find_led(view.frame, tracker);
+    // After a dark stretch, the LED comes back where the drone or the guess was last frame.
+    std::optional<lpd::PixelOffset> expected;
+    if (view.position && view.position->source == lpd::PositionSource::kDrone) {
+        expected = view.position->point;
+    } else if (view.predictor.guessing()) {
+        expected = view.predictor.position();
+    }
+    view.led = view.led_lock.pick(lpd::find_led_candidates(view.frame, tracker), view.motion.room(),
+                                  expected);
     view.drone_candidates = view.motion.find(view.frame);
     std::optional<lpd::PixelOffset> led_point;
     if (view.led) led_point = lpd::PixelOffset{view.led->x_px, view.led->y_px};

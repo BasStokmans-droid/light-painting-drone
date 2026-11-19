@@ -56,6 +56,13 @@ TEST(MotionDetector, IgnoresTheWholeRoomGettingABitBrighter) {
     EXPECT_TRUE(detector.find(cv::Mat(480, 640, CV_8UC3, cv::Scalar(75, 75, 75))).empty());
 }
 
+TEST(MotionDetector, IgnoresThePatchTheLedLightsUp) {
+    auto detector = learned_detector();
+    cv::Mat frame = empty_room();
+    cv::circle(frame, {320, 400}, 60, cv::Scalar(140, 140, 140), cv::FILLED);  // lit floor
+    EXPECT_TRUE(detector.find(frame).empty());
+}
+
 TEST(MotionDetector, ListsTheBiggestThingFirst) {
     auto detector = learned_detector();
     cv::Mat frame = with_drone(300, 200);

@@ -40,17 +40,21 @@ std::optional<FusedPosition> PositionFusion::update(
             ++both_seen_;
         }
         last_ = led;
+        standing_in_ = 0;
         return FusedPosition{*led, PositionSource::kLed};
     }
 
     // No LED: the drone stands in, but only with a trusted offset and close to where we last were,
     // so another moving thing (a hand, a curtain) can't take over.
+    // Only for a while: without the LED to correct it, following the nearest moving thing frame
+    // after frame can wander off. Then it's lost, which means hover, until the LED is back.
     const auto offset = led_offset();
-    if (!offset || !last_) return std::nullopt;
+    if (!offset || !last_ || standing_in_ >= params_.max_stand_in_frames) return std::nullopt;
     const PixelOffset expected_centre{last_->x_px - offset->x_px, last_->y_px - offset->y_px};
     const auto drone = closest(drone_candidates, expected_centre, params_.max_jump_px);
     if (!drone) return std::nullopt;
     last_ = PixelOffset{drone->x_px + offset->x_px, drone->y_px + offset->y_px};
+    ++standing_in_;
     return FusedPosition{*last_, PositionSource::kDrone};
 }
 

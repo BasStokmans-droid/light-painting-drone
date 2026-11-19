@@ -6,6 +6,12 @@
 
 namespace lpd {
 
+cv::Mat MotionDetector::room() const {
+    cv::Mat room;
+    if (!background_.empty()) background_.convertTo(room, CV_8U);
+    return room;
+}
+
 void MotionDetector::start_learning() {
     learning_ = true;
     learned_frames_ = 0;
@@ -29,10 +35,8 @@ std::vector<PixelOffset> MotionDetector::find(const cv::Mat& bgr_frame) {
     }
     if (!ready() || background_.size() != gray.size()) return {};
 
-    cv::Mat room;
-    background_.convertTo(room, CV_8U);
     cv::Mat difference;
-    cv::absdiff(gray, room, difference);  // darker or brighter than the room: both count
+    cv::subtract(room(), gray, difference);  // only darker than the room; brighter becomes 0
     cv::Mat changed;
     cv::threshold(difference, changed, params_.difference_threshold, 255, cv::THRESH_BINARY);
     const cv::Mat round = cv::getStructuringElement(
