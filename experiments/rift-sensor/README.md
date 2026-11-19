@@ -1,6 +1,6 @@
 # Experiment: an Oculus Rift sensor as an infrared tracking camera
 
-**Status:** the sensor streams with the libusbK driver and sees a TV remote's infrared LED.
+**Status:** two sensors stream at the same time with the libusbK driver; one has seen a TV remote's infrared LED.
 
 This is a test, kept apart from the tracker: its own branch (`experiment/rift-sensor`, from `main`) and its own
 folder. Nothing in `engine/` depends on it. If it works, a later branch can connect it to the tracker. If it doesn't,
@@ -131,6 +131,17 @@ sensor from different distances (full output: `pictures/2026-11-19-remote-test.t
 - The rest of the picture stayed at about 57 out of 255. 1,786 complete frames in 40 s (45 a second), no errors.
 - Conclusion so far: the sensor sees a TV remote's LED (most likely 940 nm) clearly, and at a distance it stays at
   full brightness, only smaller. A steady LED (not pulsed like a remote) in a ping-pong ball is the next test.
+
+### 2026-11-19: the second sensor
+
+- A second CV1 sensor, same name ("CV1 External Camera (Interface 0)"): the two are told apart by serial number,
+  `WMTD305C4000QQ` (the first) and `WMTD305C4000EE` (the second). Windows gave the second one libusbK by itself,
+  because Zadig had set it up for this type of device; no second Zadig run was needed.
+- The second one was first on a USB 2 port (high speed). Moved to another USB 3 port: now each sensor is on its own
+  bus (bus 1 and bus 2), so on separate USB controllers.
+- `rift_usb.hpp` (shared by both programs) finds sensors by serial; `rift_probe` shows the serial, and
+  `rift_capture --serial S` picks one.
+- Both at the same time, two processes, 5 s: **182 and 181 complete frames (36 a second each), no errors.**
 
 ## How to build
 

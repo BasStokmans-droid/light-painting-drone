@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "rift_usb.hpp"
+
 namespace {
 
 constexpr std::uint16_t kOculusVendor = 0x2833;
@@ -42,7 +44,9 @@ const char* speed_name(int speed) {
 }
 
 void print_layout(libusb_device* device, const libusb_device_descriptor& info) {
-    std::printf("Device %04x:%04x on bus %u, port %u, speed %s\n", info.idVendor, info.idProduct,
+    const std::string serial = rift::serial_of(device);
+    std::printf("Device %04x:%04x, serial %s, on bus %u, port %u, speed %s\n", info.idVendor,
+                info.idProduct, serial.empty() ? "(can't open)" : serial.c_str(),
                 libusb_get_bus_number(device), libusb_get_port_number(device),
                 speed_name(libusb_get_device_speed(device)));
     libusb_config_descriptor* config = nullptr;

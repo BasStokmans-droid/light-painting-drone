@@ -3,6 +3,7 @@
 //   rift_capture --open-only     only open the sensor and claim its interfaces, then let go
 //   rift_capture [--seconds N]   stream for N seconds (default 3), save frames as .pgm files
 //   rift_capture --watch         also print the brightest spot twice a second (for an IR LED)
+//   rift_capture --serial S      use the sensor with this serial number (see rift_probe)
 //
 // It sends the sensor only the standard UVC stream setup (probe and commit) and nothing to the
 // image sensor chip itself, so the sensor runs with whatever settings it starts up with.
@@ -23,10 +24,10 @@
 #include <string_view>
 #include <vector>
 
+#include "rift_usb.hpp"
+
 namespace {
 
-constexpr std::uint16_t kVendor = 0x2833;   // Oculus
-constexpr std::uint16_t kProduct = 0x0211;  // Rift CV1 sensor
 constexpr int kControlInterface = 0;
 constexpr int kStreamInterface = 1;
 constexpr int kStreamAltSetting = 2;
@@ -322,20 +323,23 @@ int main(int argc, char** argv) {
     bool watch = false;
     double seconds = 3.0;
     int transfers = 8;
+    std::string serial;  // empty: the first sensor found
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--watch") {
             watch = true;
         } else if (arg == "--open-only") {
             open_only = true;
+        } else if (arg == "--serial" && i + 1 < argc) {
+            serial = argv[++i];
         } else if (arg == "--transfers" && i + 1 < argc) {
             transfers = std::stoi(argv[++i]);
         } else if (arg == "--seconds" && i + 1 < argc) {
             seconds = std::stod(argv[++i]);
         } else {
-            std::fprintf(
-                stderr,
-                "Usage: rift_capture [--open-only] [--seconds N] [--transfers N] [--watch]\n");
+            std::fprintf(stderr,
+                         "Usage: rift_capture [--open-only] [--serial S] [--seconds N] "
+                         "[--transfers N] [--watch]\n");
             return 2;
         }
     }
@@ -345,13 +349,13 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "Could not start libusb.\n");
         return 1;
     }
-    libusb_device_handle* sensor = libusb_open_device_with_vid_pid(usb, kVendor, kProduct);
+    libusb_device_handle* sensor = rift::open_sensor(usb, serial);
     if (sensor == nullptr) {
-        std::fprintf(stderr, "Could not open the Rift sensor (is WinUSB installed on it?).\n");
+        std::fprintf(stderr, "Could not open the Rift sensor (is libusbK installed on it?).\n");
         libusb_exit(usb);
         return 1;
     }
-    std::printf("Opened the Rift sensor.\n");
+    std::printf("Opened the Rift sensor %s.\n", rift::serial_of(libusb_get_device(sensor)).c_str());
 
     int result = 1;
     const int control = libusb_claim_interface(sensor, kControlInterface);
