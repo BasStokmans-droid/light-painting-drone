@@ -1,6 +1,6 @@
 # Experiment: an Oculus Rift sensor as an infrared tracking camera
 
-**Status:** research done; a read-only probe works; no picture yet.
+**Status:** the sensor streams pictures with the libusbK driver; no infrared marker tried yet.
 
 This is a test, kept apart from the tracker: its own branch (`experiment/rift-sensor`, from `main`) and its own
 folder. Nothing in `engine/` depends on it. If it works, a later branch can connect it to the tracker. If it doesn't,
@@ -43,7 +43,7 @@ From the open-source driver (see Sources), not yet checked on this sensor:
 Each step is tried and written down here before the next one.
 
 1. **Swap the driver (by Bas, not by Claude: it changes a system driver).** With Zadig, give the Rift Sensor the
-   generic WinUSB driver instead of Oculus's. Reversible: Device Manager, roll back or uninstall the device, and the
+   libusbK driver instead of Oculus's (WinUSB was tried first; its isochronous transfers fail, see the log). Reversible: Device Manager, roll back or uninstall the device, and the
    Oculus driver comes back. While WinUSB is on it, the Oculus software can't use that sensor.
 2. **A small separate program, `rift_capture`,** in this folder, using libusb (1.0.27 or newer, for isochronous
    transfers through WinUSB): find the sensor, claim the interfaces, probe/commit, start the stream, show the
@@ -104,6 +104,18 @@ Each step is tried and written down here before the next one.
   This matches a known problem with WinUSB isochronous transfers (libusb issue #1099), where the fix was the
   libusbK driver instead of WinUSB. libusb can use libusbK too. Next: put libusbK on the sensor with Zadig.
 - Nothing has been written to the image sensor chip yet.
+
+### 2026-11-19, later still: libusbK, and the first pictures
+
+- Zadig put libusbK (v3.1.0.0) on the sensor instead of WinUSB. Windows lists it under "libusbk devices".
+- `rift_capture --seconds 3`: **88 complete frames in 3 s (29 a second), 8 short frames, no errors**, 1280 x 960,
+  8-bit grey. 29 is less than the 50 the sensor offered; not looked into yet.
+- The pictures are nearly black (brightness 17 to about 138, average 20 out of 255): the filter keeps out visible
+  light. With the contrast stretched, the only bright thing is daylight through a window (sunlight has a lot of
+  infrared). Saved as `pictures/2026-11-19-first-frame-stretched.png`.
+- Still nothing written to the image sensor chip: this is how it runs by itself, without the headset's sync.
+
+![First frame, contrast stretched](pictures/2026-11-19-first-frame-stretched.png)
 
 ## How to build
 
