@@ -284,3 +284,11 @@ Fixed in four steps:
 - 93 engine tests pass, on generated pictures. Not yet tried again with the real cameras.
 - Limit: if the tracker locks onto the reflection at the very start, it keeps following that. Check the orange cross
   is on the LED itself when pressing H.
+- Second hand test: still on the floor. With the drone standing on the floor, the reflection is right below the LED
+  (about 60 px) and the brighter of the two, so the first pick went to the reflection and the lock kept it there. The
+  DRONE circle was off by the same mistake: the detector did find the drone, but the offset to the LED was learned
+  from the reflection. New rule: a floor reflection is always below its light, so of two spots roughly above each
+  other, the lower one is skipped (a lamp from the empty room never counts as that light). 95 tests pass, including
+  the positions from this test; not yet tried again on the cameras.
+- The side camera was very dark during the run: the FHD counts exposure differently, so -8 there is much darker than
+  on the UGREEN. It needs its own `--side-exposure`.

@@ -19,9 +19,17 @@ cv::Mat room_with_lamp() {
 
 TEST(LedLock, TakesTheBrightestSpotWhenItKnowsNothingYet) {
     lpd::LedLock lock;
-    const auto led = lock.pick({kLed, kFloorReflection}, {}, std::nullopt);
+    const auto led = lock.pick({kLamp, {100.0, 100.0, 200}}, {}, std::nullopt);
     ASSERT_TRUE(led.has_value());
-    EXPECT_DOUBLE_EQ(led->x_px, 500.0);
+    EXPECT_DOUBLE_EQ(led->x_px, 940.0);
+}
+
+TEST(LedLock, SkipsTheReflectionBelowTheLedEvenWhenItIsBrighter) {
+    // The drone on the floor: its reflection is right below the LED, and the brighter of the two.
+    lpd::LedLock lock;
+    const auto led = lock.pick({{675.0, 657.0, 900}, {678.0, 598.0, 300}}, {}, std::nullopt);
+    ASSERT_TRUE(led.has_value());
+    EXPECT_DOUBLE_EQ(led->y_px, 598.0);
 }
 
 TEST(LedLock, SkipsALampThatWasAlreadyBrightInTheEmptyRoom) {
@@ -29,6 +37,14 @@ TEST(LedLock, SkipsALampThatWasAlreadyBrightInTheEmptyRoom) {
     const auto led = lock.pick({kLamp, kLed}, room_with_lamp(), std::nullopt);
     ASSERT_TRUE(led.has_value());
     EXPECT_DOUBLE_EQ(led->x_px, 500.0);
+}
+
+TEST(LedLock, ALampAboveTheLedDoesNotMakeTheLedLookLikeAReflection) {
+    lpd::LedLock lock;
+    const lpd::LedDetection led_below_lamp{930.0, 300.0, 200};
+    const auto led = lock.pick({kLamp, led_below_lamp}, room_with_lamp(), std::nullopt);
+    ASSERT_TRUE(led.has_value());
+    EXPECT_DOUBLE_EQ(led->y_px, 300.0);
 }
 
 TEST(LedLock, StaysOnTheLedWhenTheReflectionIsBrighter) {
