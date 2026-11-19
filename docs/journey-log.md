@@ -203,3 +203,20 @@ off the guess was. An unexpected loss still means hover, and the nudge checks on
   and the light-on command repeats until the camera sees the LED.
 - Not yet run on the real camera: the webcam dropped out of Windows twice today, so the B key, the magenta circle for
   the guess and the new log columns are untested even without a drone.
+
+## 2026-11-19: a second camera, from the side
+
+One camera at the front can't see forward and back well. A second camera from the side sees that movement as its
+own left and right. The tracker now picks cameras by part of their name, because the numbers Windows gives them can
+change between restarts: the front is the UGREEN unless told otherwise, and `--side FHD` adds the second camera in
+its own window, with its own exposure, threshold and home point.
+
+- The FHD camera ignores the request for compressed video (MJPG) and only sends raw YUY2. At 1280 x 720 that gave
+  5 frames a second and a stripe of garbage along the bottom of the picture. At 640 x 480 both cameras together run
+  at 30 frames a second, down from 50 with the front camera alone.
+- The FHD camera won't go darker than exposure -11, so it can't be set as dark as the front camera (-13).
+- Which camera is which was not checked by covering a lens. The evidence is indirect: number 0 behaved like the FHD
+  (raw video only) and number 1 like the UGREEN (MJPG).
+- Held by hand, the side camera found the LED in 31% of the frames, against 57% for the front camera. The strip faces
+  the front camera, so from the side the LEDs are seen almost edge-on. In real flights it will most likely rarely see
+  the LED, so the side camera needs something else to look at (infrared, next).
