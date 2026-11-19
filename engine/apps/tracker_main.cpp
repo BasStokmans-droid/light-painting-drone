@@ -327,6 +327,7 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
     lpd::DarkPredictor predictor;
     lpd::PixelVelocity sent_px_s;           // last frame's command, as the camera sees it
     std::optional<double> light_back_at_s;  // while the light is off for B
+    bool light_coming_back = false;         // B is over: switching the light on again
     double steer_on_guess_until_s = -1.0;   // B: the hold may use the guess until then
 
     while ((options.frames == 0 || frame_count < options.frames) && !g_stop_requested) {
@@ -339,26 +340,35 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
         ++window_frames;
         if (led) ++detected_count;
         const double now_s = seconds_since(run_start);
+        const bool planned_dark = now_s < steer_on_guess_until_s;
         if (light_back_at_s && now_s >= *light_back_at_s) {
-            light->send(kLedWhite);
             light_back_at_s.reset();
+            light_coming_back = true;
+        }
+        // Light on again: resend every frame until the camera sees it, because UDP can lose one.
+        if (light_coming_back) {
+            light->send(kLedWhite);
+            if (led || !planned_dark) light_coming_back = false;
         }
 
         const auto guess_before = predictor.guessing() ? predictor.position() : std::nullopt;
         std::optional<lpd::PixelOffset> seen;
         if (led) seen = lpd::PixelOffset{led->x_px, led->y_px};
         predictor.update(now_s, seen, sent_px_s);
-        if (guess_before && seen)
+        if (planned_dark && guess_before && seen)
             std::cout << std::format("LED back: the guess was {:.0f} px off in x, {:.0f} in y\n",
                                      seen->x_px - guess_before->x_px,
                                      seen->y_px - guess_before->y_px);
 
-        // Steer on what the camera sees. In a planned dark stretch, steer on the guess instead;
-        // an unexpected loss still means hover.
+        // Steer on what the camera sees. In a planned dark stretch while holding, steer on the
+        // guess instead. Never during the nudges: their checks must only see real positions.
+        // An unexpected loss still means hover.
+        const bool holding =
+            flight && flight->in_control() && flight->stage() == lpd::HoldStage::kHolding;
         std::optional<lpd::PixelOffset> offset;
         if (led) {
             offset = home.offset_of(*led);
-        } else if (now_s < steer_on_guess_until_s && predictor.position()) {
+        } else if (planned_dark && holding && predictor.position()) {
             const auto guess = *predictor.position();
             offset = home.offset_of({guess.x_px, guess.y_px, 0});
         }
@@ -399,7 +409,7 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
                     flight->take_control();
             }
             if ((key == 'n' || key == 'N') && flight) {
-                if (flight->in_control() && offset)
+                if (flight->in_control() && led && offset)  // the camera's view, never a guess
                     flight->start_nudge(now_s, *offset);
                 else
                     std::cout
@@ -417,7 +427,9 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
             }
         }
     }
-    if (light_back_at_s) light->send(kLedWhite);  // stopped while dark: light back on
+    if (light_back_at_s || light_coming_back) {  // stopped while dark: light back on
+        for (int i = 0; i < 3; ++i) light->send(kLedWhite);
+    }
     std::cout << "LED found in " << detected_count << " of " << frame_count << " frames\n";
     if (!options.save.empty() && !frame.empty()) {
         draw_detection(frame, led);
