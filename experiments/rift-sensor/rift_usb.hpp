@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace rift {
 
@@ -25,6 +26,22 @@ inline std::string serial_of(libusb_device* device) {
     libusb_close(handle);
     return length > 0 ? std::string(reinterpret_cast<char*>(text), static_cast<std::size_t>(length))
                       : "";
+}
+
+// The serial numbers of all Rift sensors plugged in that can be opened.
+inline std::vector<std::string> list_serials(libusb_context* usb) {
+    std::vector<std::string> serials;
+    libusb_device** devices = nullptr;
+    const ssize_t count = libusb_get_device_list(usb, &devices);
+    for (ssize_t i = 0; i < count; ++i) {
+        libusb_device_descriptor info{};
+        if (libusb_get_device_descriptor(devices[i], &info) != 0) continue;
+        if (info.idVendor != kVendor || info.idProduct != kProduct) continue;
+        const std::string serial = serial_of(devices[i]);
+        if (!serial.empty()) serials.push_back(serial);
+    }
+    libusb_free_device_list(devices, 1);
+    return serials;
 }
 
 // Opens the Rift sensor with this serial number, or the first one found if `serial` is empty.

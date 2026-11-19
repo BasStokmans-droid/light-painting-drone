@@ -1,0 +1,220 @@
+// rift_view: a live window with the picture of every Rift CV1 sensor side by side.
+//
+//   rift_view                  all sensors that are plugged in
+//   rift_view SERIAL [SERIAL]  only these (see rift_probe for the serial numbers)
+//
+// Keys: Space cycles the boost (x1, x4, x16), so the dark infrared picture becomes visible;
+// Esc closes. A red circle marks the brightest spot when it is at least 200, as an infrared LED
+// is. Drawn with plain Windows GDI, so the experiment needs nothing but libusb.
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <winsock2.h>  // timeval, which libusb uses for its waits
+#include <windows.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "rift_stream.hpp"
+#include "rift_usb.hpp"
+
+namespace {
+
+constexpr int kShownWidth = rift::kWidth / 2;  // each picture at half size
+constexpr int kShownHeight = rift::kHeight / 2;
+constexpr int kBlackLevel = 17;  // the sensor's darkest value, from the first pictures
+constexpr std::array<int, 3> kBoosts{1, 4, 16};
+
+// What one sensor shows: its picture as it will be drawn, and what is written on it.
+struct Panel {
+    std::vector<unsigned char> shown = std::vector<unsigned char>(rift::kFrameSize);
+    int brightest = 0;
+    int brightest_x = 0;
+    int brightest_y = 0;
+    double fps = 0.0;
+    int frames_at_last_count = 0;
+};
+
+struct Viewer {
+    std::vector<std::unique_ptr<rift::SensorStream>> streams;
+    std::vector<Panel> panels;
+    int boost_index = 1;  // start at x4
+    bool running = true;
+    BITMAPINFO* bitmap_info = nullptr;
+};
+
+// The picture with the boost applied, and where its brightest spot is.
+void prepare(const std::vector<unsigned char>& frame, int boost, Panel& panel) {
+    panel.brightest = 0;
+    for (int i = 0; i < rift::kFrameSize; ++i) {
+        const int v = frame[static_cast<std::size_t>(i)];
+        if (v > panel.brightest) {
+            panel.brightest = v;
+            panel.brightest_x = i % rift::kWidth;
+            panel.brightest_y = i / rift::kWidth;
+        }
+        panel.shown[static_cast<std::size_t>(i)] =
+            static_cast<unsigned char>(std::min(255, std::max(0, v - kBlackLevel) * boost));
+    }
+}
+
+void paint(HWND window, Viewer& viewer) {
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(window, &ps);
+    SetStretchBltMode(dc, HALFTONE);
+    SetBkMode(dc, TRANSPARENT);
+    for (std::size_t i = 0; i < viewer.panels.size(); ++i) {
+        const Panel& panel = viewer.panels[i];
+        const int left = static_cast<int>(i) * kShownWidth;
+        StretchDIBits(dc, left, 0, kShownWidth, kShownHeight, 0, 0, rift::kWidth, rift::kHeight,
+                      panel.shown.data(), viewer.bitmap_info, DIB_RGB_COLORS, SRCCOPY);
+        if (panel.brightest >= 200) {  // bright enough to be an infrared LED
+            HPEN pen = CreatePen(PS_SOLID, 2, RGB(255, 40, 40));
+            HGDIOBJ old_pen = SelectObject(dc, pen);
+            HGDIOBJ old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+            const int x = left + panel.brightest_x / 2;
+            const int y = panel.brightest_y / 2;
+            Ellipse(dc, x - 16, y - 16, x + 16, y + 16);
+            SelectObject(dc, old_brush);
+            SelectObject(dc, old_pen);
+            DeleteObject(pen);
+        }
+        char text[160];
+        std::snprintf(text, sizeof text, "%s   %.0f fps   brightest %d at (%d, %d)   boost x%d",
+                      viewer.streams[i]->serial().c_str(), panel.fps, panel.brightest,
+                      panel.brightest_x, panel.brightest_y,
+                      kBoosts[static_cast<std::size_t>(viewer.boost_index)]);
+        SetTextColor(dc, RGB(0, 220, 255));
+        TextOutA(dc, left + 8, 8, text, static_cast<int>(std::strlen(text)));
+    }
+    EndPaint(window, &ps);
+}
+
+LRESULT CALLBACK on_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    auto* viewer = reinterpret_cast<Viewer*>(GetWindowLongPtrA(window, GWLP_USERDATA));
+    switch (message) {
+        case WM_PAINT:
+            if (viewer) paint(window, *viewer);
+            return 0;
+        case WM_KEYDOWN:
+            if (viewer && wparam == VK_ESCAPE) viewer->running = false;
+            if (viewer && wparam == VK_SPACE)
+                viewer->boost_index = (viewer->boost_index + 1) % static_cast<int>(kBoosts.size());
+            return 0;
+        case WM_CLOSE:
+            if (viewer) viewer->running = false;
+            return 0;
+        case WM_ERASEBKGND:
+            return 1;  // the pictures cover everything: no flicker from clearing first
+    }
+    return DefWindowProcA(window, message, wparam, lparam);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    libusb_context* usb = nullptr;
+    if (libusb_init_context(&usb, nullptr, 0) != 0) {
+        std::fprintf(stderr, "Could not start libusb.\n");
+        return 1;
+    }
+    std::vector<std::string> serials;
+    for (int i = 1; i < argc; ++i) serials.emplace_back(argv[i]);
+    if (serials.empty()) serials = rift::list_serials(usb);
+    if (serials.empty()) {
+        std::fprintf(stderr, "No Rift sensors found (is libusbK installed on them?).\n");
+        libusb_exit(usb);
+        return 1;
+    }
+
+    int result = 0;
+    {
+        Viewer viewer;
+        for (const std::string& serial : serials) {
+            auto stream = std::make_unique<rift::SensorStream>();
+            if (!stream->start(usb, serial)) {
+                std::fprintf(stderr, "Rift sensor %s: %s.\n", serial.c_str(),
+                             stream->error().c_str());
+                continue;
+            }
+            std::printf("Streaming from %s.\n", stream->serial().c_str());
+            viewer.streams.push_back(std::move(stream));
+            viewer.panels.emplace_back();
+        }
+
+        if (!viewer.streams.empty()) {
+            // An 8-bit picture with a palette of 256 greys, drawn top row first.
+            std::vector<unsigned char> info_memory(sizeof(BITMAPINFOHEADER) +
+                                                   256 * sizeof(RGBQUAD));
+            viewer.bitmap_info = reinterpret_cast<BITMAPINFO*>(info_memory.data());
+            BITMAPINFOHEADER& header = viewer.bitmap_info->bmiHeader;
+            header.biSize = sizeof(BITMAPINFOHEADER);
+            header.biWidth = rift::kWidth;
+            header.biHeight = -rift::kHeight;
+            header.biPlanes = 1;
+            header.biBitCount = 8;
+            header.biCompression = BI_RGB;
+            for (int g = 0; g < 256; ++g) {
+                viewer.bitmap_info->bmiColors[g] = {static_cast<BYTE>(g), static_cast<BYTE>(g),
+                                                    static_cast<BYTE>(g), 0};
+            }
+
+            WNDCLASSA window_class{};
+            window_class.lpfnWndProc = on_message;
+            window_class.hInstance = GetModuleHandleA(nullptr);
+            window_class.lpszClassName = "rift_view";
+            window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
+            RegisterClassA(&window_class);
+            RECT size{0, 0, kShownWidth * static_cast<int>(viewer.streams.size()), kShownHeight};
+            AdjustWindowRect(&size, WS_OVERLAPPEDWINDOW, FALSE);
+            HWND window =
+                CreateWindowA("rift_view", "Rift sensors (Space: boost, Esc: close)",
+                              WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
+                              size.right - size.left, size.bottom - size.top, nullptr, nullptr,
+                              window_class.hInstance, nullptr);
+            SetWindowLongPtrA(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&viewer));
+
+            auto last_draw = std::chrono::steady_clock::now();
+            auto last_count = last_draw;
+            while (viewer.running) {
+                MSG message;
+                while (PeekMessageA(&message, nullptr, 0, 0, PM_REMOVE)) {
+                    TranslateMessage(&message);
+                    DispatchMessageA(&message);
+                }
+                timeval wait{0, 2000};  // let libusb collect packets for up to 2 ms
+                libusb_handle_events_timeout(usb, &wait);
+
+                const auto now = std::chrono::steady_clock::now();
+                const double since_count = std::chrono::duration<double>(now - last_count).count();
+                if (since_count >= 1.0) {
+                    for (std::size_t i = 0; i < viewer.panels.size(); ++i) {
+                        Panel& panel = viewer.panels[i];
+                        const int frames = viewer.streams[i]->complete_frames();
+                        panel.fps = (frames - panel.frames_at_last_count) / since_count;
+                        panel.frames_at_last_count = frames;
+                    }
+                    last_count = now;
+                }
+                if (now - last_draw >= std::chrono::milliseconds(33)) {  // about 30 a second
+                    const int boost = kBoosts[static_cast<std::size_t>(viewer.boost_index)];
+                    for (std::size_t i = 0; i < viewer.panels.size(); ++i)
+                        prepare(viewer.streams[i]->latest_frame(), boost, viewer.panels[i]);
+                    InvalidateRect(window, nullptr, FALSE);
+                    last_draw = now;
+                }
+            }
+            DestroyWindow(window);
+        } else {
+            result = 1;
+        }
+    }  // the streams stop and let go of the sensors here, before libusb shuts down
+    libusb_exit(usb);
+    return result;
+}

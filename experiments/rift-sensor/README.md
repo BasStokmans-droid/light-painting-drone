@@ -1,6 +1,6 @@
 # Experiment: an Oculus Rift sensor as an infrared tracking camera
 
-**Status:** two sensors stream at the same time with the libusbK driver; one has seen a TV remote's infrared LED.
+**Status:** two sensors stream at the same time and show live side by side; both follow a TV remote's infrared LED.
 
 This is a test, kept apart from the tracker: its own branch (`experiment/rift-sensor`, from `main`) and its own
 folder. Nothing in `engine/` depends on it. If it works, a later branch can connect it to the tracker. If it doesn't,
@@ -142,6 +142,18 @@ sensor from different distances (full output: `pictures/2026-11-19-remote-test.t
 - `rift_usb.hpp` (shared by both programs) finds sensors by serial; `rift_probe` shows the serial, and
   `rift_capture --serial S` picks one.
 - Both at the same time, two processes, 5 s: **182 and 181 complete frames (36 a second each), no errors.**
+
+### 2026-11-19: live view of both sensors
+
+- The streaming code moved out of `rift_capture` into `rift_stream.hpp/.cpp` (`SensorStream`), so the live
+  viewer uses the same code instead of a copy.
+- `rift_view`: one window, both sensors side by side at half size, drawn with plain Windows GDI (no OpenCV). Space
+  cycles the boost (x1, x4, x16) to make the dark picture visible; a red circle marks the brightest spot when it is
+  200 or more.
+- Bas pointed the TV remote at each sensor: **the red circle follows the remote on both.**
+- The left sensor also sees something else in the room that is bright in infrared, and the circle stays on that
+  instead of the remote. Not looked into yet: the brightest spot alone is not enough when the room has another
+  infrared source. A fix like the webcams' "empty room" (lamps are what was already bright) would fit here too.
 
 ## How to build
 
