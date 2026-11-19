@@ -2,6 +2,7 @@
 //
 //   rift_capture --open-only     only open the sensor and claim its interfaces, then let go
 //   rift_capture [--seconds N]   stream for N seconds (default 3), save frames as .pgm files
+//   rift_capture --watch         also print the brightest spot twice a second (for an IR LED)
 //
 // It sends the sensor only the standard UVC stream setup (probe and commit) and nothing to the
 // image sensor chip itself, so the sensor runs with whatever settings it starts up with.
@@ -118,7 +119,29 @@ struct Assembler {
         if (filled == kFrameSize) {
             ++complete_frames;
             if (complete_frames % 25 == 1 && kept.size() < 4) kept.push_back(frame);
+            find_brightest();
             filled = 0;
+        }
+    }
+
+    // The brightest pixel of the last complete frame, and how many pixels are at least 100:
+    // enough to see whether an infrared LED shows up, and where.
+    int brightest = 0;
+    int brightest_x = 0;
+    int brightest_y = 0;
+    int pixels_over_100 = 0;
+
+    void find_brightest() {
+        brightest = 0;
+        pixels_over_100 = 0;
+        for (int i = 0; i < kFrameSize; ++i) {
+            const int v = frame[static_cast<std::size_t>(i)];
+            if (v >= 100) ++pixels_over_100;
+            if (v > brightest) {
+                brightest = v;
+                brightest_x = i % kWidth;
+                brightest_y = i / kWidth;
+            }
         }
     }
 };
@@ -193,7 +216,7 @@ void print_brightness(const std::vector<unsigned char>& frame, int number) {
 }
 
 int stream_frames(libusb_context* usb, libusb_device_handle* sensor, double seconds,
-                  int transfer_count) {
+                  int transfer_count, bool watch) {
     ProbeCommit block;
     block.bFrameIndex = 4;
     block.dwFrameInterval = 192000;  // 19.2 ms: about 52 frames a second
@@ -247,10 +270,20 @@ int stream_frames(libusb_context* usb, libusb_device_handle* sensor, double seco
     }
 
     const auto start = std::chrono::steady_clock::now();
-    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() <
-           seconds) {
+    double next_report_s = 0.5;
+    while (true) {
+        const double now_s =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (now_s >= seconds) break;
         timeval wait{0, 100000};
         libusb_handle_events_timeout(usb, &wait);
+        if (watch && now_s >= next_report_s) {  // twice a second: the brightest spot
+            const Assembler& a = stream.assembler;
+            std::printf("%5.1f s  brightest %3d at (%4d, %3d), %6d pixels at 100 or more\n", now_s,
+                        a.brightest, a.brightest_x, a.brightest_y, a.pixels_over_100);
+            std::fflush(stdout);
+            next_report_s += 0.5;
+        }
     }
     const double elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -286,19 +319,23 @@ int stream_frames(libusb_context* usb, libusb_device_handle* sensor, double seco
 
 int main(int argc, char** argv) {
     bool open_only = false;
+    bool watch = false;
     double seconds = 3.0;
     int transfers = 8;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
-        if (arg == "--open-only") {
+        if (arg == "--watch") {
+            watch = true;
+        } else if (arg == "--open-only") {
             open_only = true;
         } else if (arg == "--transfers" && i + 1 < argc) {
             transfers = std::stoi(argv[++i]);
         } else if (arg == "--seconds" && i + 1 < argc) {
             seconds = std::stod(argv[++i]);
         } else {
-            std::fprintf(stderr,
-                         "Usage: rift_capture [--open-only] [--seconds N] [--transfers N]\n");
+            std::fprintf(
+                stderr,
+                "Usage: rift_capture [--open-only] [--seconds N] [--transfers N] [--watch]\n");
             return 2;
         }
     }
@@ -323,7 +360,7 @@ int main(int argc, char** argv) {
                 control == 0 ? "ok" : libusb_error_name(control),
                 streaming == 0 ? "ok" : libusb_error_name(streaming));
     if (control == 0 && streaming == 0) {
-        result = open_only ? 0 : stream_frames(usb, sensor, seconds, transfers);
+        result = open_only ? 0 : stream_frames(usb, sensor, seconds, transfers, watch);
     }
     if (streaming == 0) libusb_release_interface(sensor, kStreamInterface);
     if (control == 0) libusb_release_interface(sensor, kControlInterface);

@@ -1,0 +1,95 @@
+Opened the Rift sensor.
+Claim control interface: ok; claim stream interface: ok
+Asking for: format 1, frame 4, interval 192000 (x100 ns), max frame 1228800 bytes, max payload 3072 bytes, clock 40000000 Hz
+Sensor offers: format 1, frame 4, interval 200000 (x100 ns), max frame 1228800 bytes, max payload 8192 bytes, clock 0 Hz
+Isochronous packets of 8192 bytes
+  0.5 s  brightest   0 at (   0,   0),      0 pixels at 100 or more
+  1.0 s  brightest   0 at (   0,   0),      0 pixels at 100 or more
+  1.5 s  brightest 255 at ( 908,  29),     49 pixels at 100 or more
+  2.0 s  brightest 255 at ( 909,  29),     51 pixels at 100 or more
+  2.5 s  brightest 255 at ( 910,  29),     49 pixels at 100 or more
+  3.0 s  brightest 255 at ( 910,  29),     50 pixels at 100 or more
+  3.5 s  brightest 255 at ( 909,  30),     52 pixels at 100 or more
+  4.0 s  brightest 255 at ( 909,  30),     51 pixels at 100 or more
+  4.5 s  brightest 255 at ( 910,  30),     52 pixels at 100 or more
+  5.0 s  brightest 255 at ( 910,  30),     49 pixels at 100 or more
+  5.5 s  brightest 255 at ( 910,  30),     47 pixels at 100 or more
+  6.0 s  brightest 255 at ( 910,  30),     49 pixels at 100 or more
+  6.5 s  brightest 255 at ( 910,  30),     50 pixels at 100 or more
+  7.0 s  brightest 255 at ( 910,  30),     52 pixels at 100 or more
+  7.5 s  brightest 255 at ( 910,  30),     50 pixels at 100 or more
+  8.0 s  brightest 255 at ( 911,  30),     53 pixels at 100 or more
+  8.5 s  brightest 255 at ( 911,  30),     49 pixels at 100 or more
+  9.0 s  brightest 255 at ( 911,  30),     49 pixels at 100 or more
+  9.5 s  brightest 255 at ( 911,  30),     50 pixels at 100 or more
+ 10.0 s  brightest 255 at ( 911,  30),     51 pixels at 100 or more
+ 10.5 s  brightest 255 at ( 911,  30),     51 pixels at 100 or more
+ 11.0 s  brightest 255 at ( 911,  30),     52 pixels at 100 or more
+ 11.5 s  brightest 255 at ( 912,  30),     53 pixels at 100 or more
+ 12.0 s  brightest 255 at ( 912,  30),     53 pixels at 100 or more
+ 12.5 s  brightest 255 at ( 912,  30),     53 pixels at 100 or more
+ 13.0 s  brightest 255 at ( 912,  30),     51 pixels at 100 or more
+ 13.5 s  brightest 255 at ( 912,  30),     49 pixels at 100 or more
+ 14.0 s  brightest 255 at ( 912,  30),     51 pixels at 100 or more
+ 14.5 s  brightest 255 at ( 912,  30),     51 pixels at 100 or more
+ 15.0 s  brightest 255 at ( 913,  30),     53 pixels at 100 or more
+ 15.5 s  brightest 255 at ( 913,  30),     53 pixels at 100 or more
+ 16.0 s  brightest 255 at ( 913,  30),     53 pixels at 100 or more
+ 16.5 s  brightest 255 at ( 913,  30),     49 pixels at 100 or more
+ 17.0 s  brightest 255 at ( 913,  30),     50 pixels at 100 or more
+ 17.5 s  brightest 255 at ( 913,  30),     52 pixels at 100 or more
+ 18.0 s  brightest 255 at ( 914,  30),     54 pixels at 100 or more
+ 18.5 s  brightest 255 at ( 914,  30),     56 pixels at 100 or more
+ 19.0 s  brightest 255 at ( 914,  30),     53 pixels at 100 or more
+ 19.5 s  brightest 255 at ( 914,  30),     51 pixels at 100 or more
+ 20.0 s  brightest 255 at ( 914,  30),     48 pixels at 100 or more
+ 20.5 s  brightest 255 at ( 914,  30),     48 pixels at 100 or more
+ 21.0 s  brightest 255 at ( 915,  30),     50 pixels at 100 or more
+ 21.5 s  brightest 255 at ( 915,  30),     51 pixels at 100 or more
+ 22.0 s  brightest 255 at ( 915,  30),     53 pixels at 100 or more
+ 22.5 s  brightest 255 at ( 791, 180),     53 pixels at 100 or more
+ 23.0 s  brightest 255 at ( 722, 258),     62 pixels at 100 or more
+ 23.5 s  brightest 255 at ( 731, 231),     61 pixels at 100 or more
+ 24.0 s  brightest 255 at ( 734, 175),     61 pixels at 100 or more
+ 24.5 s  brightest 255 at ( 782,  34),     58 pixels at 100 or more
+ 25.0 s  brightest  55 at ( 111, 540),      0 pixels at 100 or more
+ 25.5 s  brightest  56 at ( 111, 540),      0 pixels at 100 or more
+ 26.0 s  brightest  57 at ( 111, 540),      0 pixels at 100 or more
+ 26.5 s  brightest  56 at ( 111, 540),      0 pixels at 100 or more
+ 27.0 s  brightest 255 at ( 655, 438),   2395 pixels at 100 or more
+ 27.5 s  brightest 255 at ( 647, 442),    122 pixels at 100 or more
+ 28.0 s  brightest  57 at ( 111, 540),      0 pixels at 100 or more
+ 28.5 s  brightest  56 at ( 111, 540),      0 pixels at 100 or more
+ 29.0 s  brightest 255 at ( 610, 447),   1289 pixels at 100 or more
+ 29.5 s  brightest 255 at ( 599, 446),    127 pixels at 100 or more
+ 30.0 s  brightest  58 at ( 111, 540),      0 pixels at 100 or more
+ 30.5 s  brightest 255 at ( 593, 447),   1587 pixels at 100 or more
+ 31.0 s  brightest  56 at ( 111, 540),      0 pixels at 100 or more
+ 31.5 s  brightest 255 at ( 599, 457),    149 pixels at 100 or more
+ 32.0 s  brightest 255 at ( 604, 442),   1583 pixels at 100 or more
+ 32.5 s  brightest  57 at ( 111, 540),      0 pixels at 100 or more
+ 33.0 s  brightest  58 at ( 111, 540),      0 pixels at 100 or more
+ 33.5 s  brightest  57 at ( 111, 540),      0 pixels at 100 or more
+ 34.0 s  brightest  58 at ( 111, 540),      0 pixels at 100 or more
+ 34.5 s  brightest  57 at ( 111, 540),      0 pixels at 100 or more
+ 35.0 s  brightest  59 at ( 111, 540),      0 pixels at 100 or more
+ 35.5 s  brightest  58 at ( 111, 540),      0 pixels at 100 or more
+ 36.0 s  brightest  58 at ( 111, 540),      0 pixels at 100 or more
+ 36.5 s  brightest 150 at ( 641, 544),      3 pixels at 100 or more
+ 37.0 s  brightest  58 at ( 111, 540),      0 pixels at 100 or more
+ 37.5 s  brightest  59 at ( 111, 540),      0 pixels at 100 or more
+ 38.0 s  brightest 255 at ( 639, 570),      8 pixels at 100 or more
+ 38.5 s  brightest  57 at ( 111, 540),      0 pixels at 100 or more
+ 39.0 s  brightest  59 at ( 111, 540),      0 pixels at 100 or more
+ 39.5 s  brightest  59 at ( 111, 540),      0 pixels at 100 or more
+In 40.0 s: 1786 complete frames (44.6 a second), 149 short frames, 0 bad headers, 0 error packets, 0 transfer errors
+  frame 0: brightness 17..255, average 18.3, 22 pixels at 200 or more
+  saved rift_frame_0.pgm
+  frame 1: brightness 17..255, average 18.3, 20 pixels at 200 or more
+  saved rift_frame_1.pgm
+  frame 2: brightness 17..255, average 18.3, 20 pixels at 200 or more
+  saved rift_frame_2.pgm
+  frame 3: brightness 17..255, average 18.3, 22 pixels at 200 or more
+  saved rift_frame_3.pgm
+
+[exited with code 0]

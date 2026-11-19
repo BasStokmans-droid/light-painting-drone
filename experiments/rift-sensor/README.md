@@ -1,6 +1,6 @@
 # Experiment: an Oculus Rift sensor as an infrared tracking camera
 
-**Status:** the sensor streams pictures with the libusbK driver; no infrared marker tried yet.
+**Status:** the sensor streams with the libusbK driver and sees a TV remote's infrared LED.
 
 This is a test, kept apart from the tracker: its own branch (`experiment/rift-sensor`, from `main`) and its own
 folder. Nothing in `engine/` depends on it. If it works, a later branch can connect it to the tracker. If it doesn't,
@@ -116,6 +116,21 @@ Each step is tried and written down here before the next one.
 - Still nothing written to the image sensor chip: this is how it runs by itself, without the headset's sync.
 
 ![First frame, contrast stretched](pictures/2026-11-19-first-frame-stretched.png)
+
+### 2026-11-19: the TV remote test
+
+`rift_capture --seconds 40 --watch` printed the brightest spot twice a second while Bas pointed a TV remote at the
+sensor from different distances (full output: `pictures/2026-11-19-remote-test.txt`).
+
+- 0 to 22 s: a fixed spot at full brightness near (910, 30), creeping right by about one pixel every few seconds:
+  most likely daylight. Gone after the sensor was moved around 22 to 25 s.
+- 27 to 32 s: flashes at full brightness (255) around (600 to 655, 440), 1,000 to 2,400 pixels big, alternating
+  with frames where it is gone: the remote close up. A remote sends quick pulses, not a steady light.
+- 36.5 s: brightness 150, 3 pixels; 38 s: full brightness, 8 pixels, around (640, 545 to 570): the remote further
+  away. The exact distances still have to be matched to these times.
+- The rest of the picture stayed at about 57 out of 255. 1,786 complete frames in 40 s (45 a second), no errors.
+- Conclusion so far: the sensor sees a TV remote's LED (most likely 940 nm) clearly, and at a distance it stays at
+  full brightness, only smaller. A steady LED (not pulsed like a remote) in a ping-pong ball is the next test.
 
 ## How to build
 
