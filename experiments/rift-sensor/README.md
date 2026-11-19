@@ -1,0 +1,83 @@
+# Experiment: an Oculus Rift sensor as an infrared tracking camera
+
+**Status:** research done, no code yet, nothing tested on the sensor.
+
+This is a test, kept apart from the tracker: its own branch (`experiment/rift-sensor`, from `main`) and its own
+folder. Nothing in `engine/` depends on it. If it works, a later branch can connect it to the tracker. If it doesn't,
+this folder records why.
+
+## Why try it
+
+The webcams can only find the drone while the painting LED is on, and in a dim room they confuse it with its
+reflection and with lamps. Motion-capture systems avoid that with infrared: markers that only infrared cameras see,
+in a picture where everything else is black. The Rift CV1 sensors are such cameras, and they are already here.
+
+## What the sensor is
+
+Found on this PC (Device Manager, read only, 2026-11-19):
+
+| | |
+|---|---|
+| Name | Rift Sensor |
+| USB IDs | vendor `0x2833` (Oculus), product `0x0211` (CV1 sensor) |
+| Driver | Oculus VR's own, service `OCUSBVID`, version 1.0.20.0 |
+| USB class | `0xFF`, vendor-specific (not the webcam class), so Windows' camera driver doesn't pick it up and OpenCV can't open it |
+
+From the open-source driver (see Sources), not yet checked on this sensor:
+
+- **Picture:** 1280 x 960, 8-bit grey, about 52 frames a second (frame interval 192000 x 100 ns = 19.2 ms).
+- **Image sensor:** an onsemi AR0134, which has a global shutter: the whole picture is exposed at once, so a moving
+  marker doesn't smear or bend.
+- **Filter:** blocks visible light, made for the Rift's own infrared LEDs (around 850 nm).
+- **USB:** a UVC-style stream on interface 1 (interface 0 is control), alternate setting 2, isochronous transfers of
+  3072 bytes per packet. The stream is started with the standard UVC probe and commit requests.
+- **Setup:** after the stream starts, the open driver writes the AR0134's registers through the USB bridge chip
+  (an ESP770U, reached with UVC extension-unit requests that pass I2C writes through). Among them: a very short
+  exposure (26 lines, about 1 ms), so only bright LEDs show up.
+- **Sync:** the last setup step switches the AR0134 to "external trigger": it only exposes when the headset's radio
+  tells it to. **We don't have that radio signal, so that step has to be left out**, or the sensor would wait
+  forever. Whether it then runs freely is the first thing to find out.
+
+## Plan
+
+Each step is tried and written down here before the next one.
+
+1. **Swap the driver (by Bas, not by Claude: it changes a system driver).** With Zadig, give the Rift Sensor the
+   generic WinUSB driver instead of Oculus's. Reversible: Device Manager, roll back or uninstall the device, and the
+   Oculus driver comes back. While WinUSB is on it, the Oculus software can't use that sensor.
+2. **A small separate program, `rift_capture`,** in this folder, using libusb (1.0.27 or newer, for isochronous
+   transfers through WinUSB): find the sensor, claim the interfaces, probe/commit, start the stream, show the
+   picture in an OpenCV window. First without any register writes, to see what it does by itself.
+3. **The AR0134 setup without the external trigger:** exposure and gain from the open driver, but free-running.
+4. **The light:** an infrared LED (from a TV remote, probably 940 nm) inside a ping-pong ball, so it shines in every
+   direction and shows as one round, even blob. Check how bright it is at 1, 2 and 3 m. 940 nm may come through the
+   850 nm filter weaker; that is measured, not guessed.
+5. **Only if all that works:** a separate branch that lets the tracker use this camera.
+
+## Risks
+
+- **Isochronous USB on Windows:** works through WinUSB only since libusb 1.0.27; untried here.
+- **Register writes:** wrong values could leave the sensor in an odd state until it is unplugged. Only values from
+  the open driver are used, and every write is logged.
+- **The trigger:** the sensor might not stream at all without the headset's sync signal.
+- **USB 3:** the sensor needs a USB 3 port (USB 2 works only in a reduced mode).
+- **Time:** this is days of work, not hours.
+
+## Log
+
+### 2026-11-19
+
+- Sensor found on the PC: vendor-specific class, Oculus driver, so not a webcam to Windows.
+- Read the open driver's code: picture format, USB stream setup, sensor setup and the trigger step (above).
+- Nothing written to the sensor yet; no driver changed.
+
+## Sources and licence
+
+- The open driver for the CV1 sensors: Jan Schmidt's OpenHMD fork, branch `dev-oculus-sensor`, files
+  `src/drv_oculus_rift/rift-sensor-uvc.c`, `rift-sensor-ar0134.c`, `rift-sensor-esp770u.c` and
+  `rift-sensor-tracker.c`: <https://github.com/thaytan/OpenHMD> (Boost Software License 1.0). Code taken or adapted
+  from it keeps its licence notice and author credit.
+- The same work continues in the Monado OpenXR runtime (`drivers/rift_sensor`):
+  <https://monado.pages.freedesktop.org/monado/dir_ca8d936e2ce2a2aa6eff993cf8791e1a.html>
+- The sensor as a webcam (background): <https://www.uploadvr.com/hackable-webcam-oculus-sensor-be-aware/>
+- libusb: <https://libusb.info>
