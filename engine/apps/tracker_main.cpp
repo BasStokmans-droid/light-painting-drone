@@ -15,6 +15,8 @@
 // the LED moved each time, and then holds home.
 // With --esp, B switches the light off for a moment, like the gap between two strokes. In the
 // dark the tracker guesses where the LED is and keeps steering on that guess.
+// In a dim (not black) room, G learns the empty room; after that, when the LED is out, the drone
+// itself stands in for it, found as what differs from the empty room.
 // Stop with Esc, a window's close button or Ctrl+C: all three hand the cameras back on auto
 // exposure. A crash or killing the process does not.
 
@@ -42,6 +44,8 @@
 #include "lpd/hold_session.hpp"
 #include "lpd/home_point.hpp"
 #include "lpd/led_tracker.hpp"
+#include "lpd/motion_detector.hpp"
+#include "lpd/position_fusion.hpp"
 #include "lpd/udp_led_link.hpp"
 
 namespace {
@@ -68,7 +72,8 @@ constexpr auto kDarkSettle = std::chrono::milliseconds(700);
 constexpr lpd::Rgbw kLedWhite{0, 0, 0, 255};
 constexpr double kBlankTime_s = 1.0;      // B: how long the light stays off
 constexpr double kReacquireTime_s = 0.5;  // after the light is back on, the camera needs a moment
-const char* const kWindowName = "Front camera (H home, Space control, N nudge, B dark, Esc quits)";
+const char* const kWindowName =
+    "Front camera (H home, G learn room, Space control, N nudge, B dark, Esc quits)";
 const char* const kSideWindowName = "Side camera";
 
 struct Options {
@@ -328,18 +333,63 @@ void write_camera_columns(std::ofstream& log, const std::optional<lpd::LedDetect
     }
 }
 
-// One camera's view: what it saw this frame, and its own home point.
+// One camera's view: what it saw this frame, its own home point, and how it finds the LED when
+// the LED itself is out (the drone's body, or a guess).
 struct View {
     cv::Mat frame;
     std::optional<lpd::LedDetection> led;
+    std::vector<lpd::PixelOffset> drone_candidates;  // what differs from the empty room
+    std::optional<lpd::FusedPosition> position;      // the LED, or the drone standing in
     lpd::HomePoint home;
+    lpd::MotionDetector motion;
+    lpd::PositionFusion fusion;
+    lpd::DarkPredictor predictor;
+    lpd::PixelVelocity sent_px_s;  // last frame's command, as this camera sees it
     int detected_count = 0;
+    int drone_count = 0;  // frames where the drone stood in for the LED
 };
+
+// Looks at this frame: the LED, the drone, and the position they give together, then the guess.
+void look(View& view, const lpd::TrackerConfig& tracker, double now_s) {
+    view.led = lpd::find_led(view.frame, tracker);
+    view.drone_candidates = view.motion.find(view.frame);
+    std::optional<lpd::PixelOffset> led_point;
+    if (view.led) led_point = lpd::PixelOffset{view.led->x_px, view.led->y_px};
+    view.position = view.fusion.update(led_point, view.drone_candidates);
+    if (view.led) ++view.detected_count;
+    if (view.position && view.position->source == lpd::PositionSource::kDrone) ++view.drone_count;
+    std::optional<lpd::PixelOffset> seen;
+    if (view.position) seen = view.position->point;
+    view.predictor.update(now_s, seen, view.sent_px_s);
+}
+
+// The offset from home this camera may steer on. The LED itself always. While holding, also the
+// drone standing in for it, and in a planned dark stretch the guess. Never during the nudges:
+// their checks must only see the real LED. Otherwise nothing, which means hover.
+std::optional<lpd::PixelOffset> steering_offset(const View& view, bool holding, bool planned_dark) {
+    if (view.led) return view.home.offset_of(*view.led);
+    if (!holding) return std::nullopt;
+    std::optional<lpd::PixelOffset> point;
+    if (view.position) point = view.position->point;
+    if (!point && planned_dark && view.predictor.guessing()) point = view.predictor.position();
+    if (!point) return std::nullopt;
+    return view.home.offset_of({point->x_px, point->y_px, 0});
+}
+
+// The drone's body when it stands in for the LED: a blue circle where the LED should be.
+void draw_drone(cv::Mat& frame, const View& view) {
+    if (!view.position || view.position->source != lpd::PositionSource::kDrone) return;
+    const cv::Point centre{static_cast<int>(view.position->point.x_px),
+                           static_cast<int>(view.position->point.y_px)};
+    cv::circle(frame, centre, 32, {255, 120, 0}, 2);
+    cv::putText(frame, "DRONE", {centre.x + 36, centre.y}, cv::FONT_HERSHEY_SIMPLEX, 0.7,
+                {255, 120, 0}, 2);
+}
 
 // One CSV line per frame: the front camera, the flight, the guess, then the side camera.
 void write_log_line(std::ofstream& log, double time_s, const View& front, const View* side,
-                    std::string_view stage, const lpd::HoldCommand& command,
-                    const lpd::DarkPredictor& predictor) {
+                    std::string_view stage, const lpd::HoldCommand& command) {
+    const lpd::DarkPredictor& predictor = front.predictor;
     log << std::format("{:.3f},", time_s);
     write_camera_columns(log, front.led, front.home);
     log << std::format(",{},{:.3f},{:.3f},{:.3f},", stage, command.right_mps, command.up_mps,
@@ -352,6 +402,15 @@ void write_log_line(std::ofstream& log, double time_s, const View& front, const 
     }
     write_camera_columns(log, side ? side->led : std::nullopt,
                          side ? side->home : lpd::HomePoint{});
+    // Where each camera thinks the LED is when the drone stands in for it.
+    for (const View* view : {&front, side}) {
+        if (view && view->position && view->position->source == lpd::PositionSource::kDrone) {
+            log << std::format(",1,{:.1f},{:.1f}", view->position->point.x_px,
+                               view->position->point.y_px);
+        } else {
+            log << ",0,,";
+        }
+    }
     log << '\n';
 }
 
@@ -414,16 +473,13 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
         log << "time_s,found,x_px,y_px,home_set,offset_x_px,offset_y_px,stage,right_mps,up_mps,"
                "forward_mps,guessing,guess_x_px,guess_y_px,side_found,side_x_px,side_y_px,side_"
                "home_set,"
-               "side_offset_x_px,side_offset_y_px\n";
+               "side_offset_x_px,side_offset_y_px,drone,drone_x_px,drone_y_px,side_drone,"
+               "side_drone_x_px,side_drone_y_px\n";
     }
     std::optional<Flight> flight;
     if (!options.bridge.empty()) flight.emplace(options.bridge, side_camera != nullptr);
     std::optional<lpd::UdpLedLink> light;
     if (!options.esp.empty()) light.emplace(options.esp, kEspPort);
-    lpd::DarkPredictor predictor;
-    lpd::DarkPredictor side_predictor;
-    lpd::PixelVelocity sent_px_s;           // last frame's command, as the camera sees it
-    lpd::PixelVelocity side_sent_px_s;      // the same, as the side camera sees it
     std::optional<double> light_back_at_s;  // while the light is off for B
     bool light_coming_back = false;         // B is over: switching the light on again
     double steer_on_guess_until_s = -1.0;   // B: the hold may use the guess until then
@@ -433,13 +489,13 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
             std::cerr << "A camera stopped sending frames.\n";
             return 1;
         }
-        led = lpd::find_led(frame, options.tracker);
-        if (side) side->led = lpd::find_led(side->frame, side_tracker);
+        const double now_s = seconds_since(run_start);
+        const auto guess_before =
+            front.predictor.guessing() ? front.predictor.position() : std::nullopt;
+        look(front, options.tracker, now_s);
+        if (side) look(*side, side_tracker, now_s);
         ++frame_count;
         ++window_frames;
-        if (led) ++front.detected_count;
-        if (side && side->led) ++side->detected_count;
-        const double now_s = seconds_since(run_start);
         const bool planned_dark = now_s < steer_on_guess_until_s;
         if (light_back_at_s && now_s >= *light_back_at_s) {
             light_back_at_s.reset();
@@ -451,45 +507,24 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
             if (led || !planned_dark) light_coming_back = false;
         }
 
-        const auto guess_before = predictor.guessing() ? predictor.position() : std::nullopt;
-        std::optional<lpd::PixelOffset> seen;
-        if (led) seen = lpd::PixelOffset{led->x_px, led->y_px};
-        predictor.update(now_s, seen, sent_px_s);
-        std::optional<lpd::PixelOffset> side_seen;
-        if (side && side->led) side_seen = lpd::PixelOffset{side->led->x_px, side->led->y_px};
-        if (side) side_predictor.update(now_s, side_seen, side_sent_px_s);
-        if (planned_dark && guess_before && seen)
+        if (planned_dark && guess_before && led)
             std::cout << std::format("LED back: the guess was {:.0f} px off in x, {:.0f} in y\n",
-                                     seen->x_px - guess_before->x_px,
-                                     seen->y_px - guess_before->y_px);
+                                     led->x_px - guess_before->x_px,
+                                     led->y_px - guess_before->y_px);
 
-        // Steer on what the camera sees. In a planned dark stretch while holding, steer on the
-        // guess instead. Never during the nudges: their checks must only see real positions.
-        // An unexpected loss still means hover.
         const bool holding =
             flight && flight->in_control() && flight->stage() == lpd::HoldStage::kHolding;
-        std::optional<lpd::PixelOffset> offset;
-        if (led) {
-            offset = home.offset_of(*led);
-        } else if (planned_dark && holding && predictor.position()) {
-            const auto guess = *predictor.position();
-            offset = home.offset_of({guess.x_px, guess.y_px, 0});
-        }
+        const auto offset = steering_offset(front, holding, planned_dark);
         std::optional<lpd::PixelOffset> side_offset;
-        if (side && side->led) {
-            side_offset = side->home.offset_of(*side->led);
-        } else if (side && planned_dark && holding && side_predictor.position()) {
-            const auto guess = *side_predictor.position();
-            side_offset = side->home.offset_of({guess.x_px, guess.y_px, 0});
-        }
+        if (side) side_offset = steering_offset(*side, holding, planned_dark);
         const lpd::HoldCommand command =
             flight ? flight->update(now_s, offset, side_offset) : lpd::HoldCommand{};
         if (flight) {
-            sent_px_s = flight->in_pixels(command);
-            side_sent_px_s = flight->in_side_pixels(command);
+            front.sent_px_s = flight->in_pixels(command);
+            if (side) side->sent_px_s = flight->in_side_pixels(command);
         }
         const char* stage = flight && flight->in_control() ? stage_name(flight->stage()) : "remote";
-        if (log.is_open()) write_log_line(log, now_s, front, side, stage, command, predictor);
+        if (log.is_open()) write_log_line(log, now_s, front, side, stage, command);
 
         const double elapsed = seconds_since(window_start);
         if (elapsed >= 1.0) {
@@ -512,14 +547,16 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
         if (options.window) {
             draw_detection(frame, led);
             draw_home(frame, home, led);
-            draw_guess(frame, predictor);
+            draw_drone(frame, front);
+            draw_guess(frame, front.predictor);
             if (flight) draw_flight(frame, stage, command);
             draw_fps(frame, fps);
             cv::imshow(kWindowName, frame);
             if (side) {
                 draw_detection(side->frame, side->led);
                 draw_home(side->frame, side->home, side->led);
-                draw_guess(side->frame, side_predictor);
+                draw_drone(side->frame, *side);
+                draw_guess(side->frame, side->predictor);
                 cv::imshow(kSideWindowName, side->frame);
             }
             const int key = cv::waitKey(1);
@@ -536,6 +573,12 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
                     std::cout << "Side home set at (" << side->led->x_px << ", " << side->led->y_px
                               << ")\n";
                 }
+            }
+            if (key == 'g' || key == 'G') {
+                front.motion.start_learning();
+                if (side) side->motion.start_learning();
+                std::cout << "Learning the empty room for about a second: keep the drone out of "
+                             "the picture.\n";
             }
             if (key == ' ' && flight) {
                 if (flight->in_control())
@@ -568,10 +611,11 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
     if (light_back_at_s || light_coming_back) {  // stopped while dark: light back on
         for (int i = 0; i < 3; ++i) light->send(kLedWhite);
     }
-    std::cout << "LED found in " << front.detected_count << " of " << frame_count << " frames\n";
+    std::cout << "LED found in " << front.detected_count << " of " << frame_count
+              << " frames, the drone stood in for it in " << front.drone_count << "\n";
     if (side)
         std::cout << "Side camera: LED found in " << side->detected_count << " of " << frame_count
-                  << " frames\n";
+                  << " frames, the drone stood in for it in " << side->drone_count << "\n";
     if (!options.save.empty() && !frame.empty()) {
         draw_detection(frame, led);
         draw_home(frame, home, led);
