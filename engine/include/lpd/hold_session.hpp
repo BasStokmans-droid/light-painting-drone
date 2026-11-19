@@ -8,14 +8,16 @@
 namespace lpd {
 
 // The steps of the flight test: hover, nudge right and let it settle, nudge up and let it settle,
-// then hold home in both directions. Each settle checks how the LED moved; refused means a check
-// failed, so the drone only hovers.
+// with a side camera also nudge forward and let it settle, then hold home in every direction.
+// Each settle checks how the LED moved; refused means a check failed, so the drone only hovers.
 enum class HoldStage {
     kHovering,
     kNudgingRight,
     kSettlingRight,
     kNudgingUp,
     kSettlingUp,
+    kNudgingForward,
+    kSettlingForward,
     kHolding,
     kRefused
 };
@@ -24,6 +26,7 @@ enum class HoldStage {
 struct HoldCommand {
     double right_mps = 0.0;
     double up_mps = 0.0;
+    double forward_mps = 0.0;
 };
 
 struct HoldSessionParams {
@@ -32,6 +35,7 @@ struct HoldSessionParams {
     double settle_time_s = 2.0;  // so the drone has stopped before we measure
     NudgeCheck check;
     HoldParams hold;
+    bool with_forward = false;  // a side camera is there to see forward and back
 };
 
 // Decides the drone's speeds for each camera frame. It never talks to the drone itself, so the
@@ -44,12 +48,16 @@ class HoldSession {
     void start_nudge(double now_s, const PixelOffset& offset);
     void hover() { stage_ = HoldStage::kHovering; }
 
-    // The speeds to send now. offset is empty when the LED is not in view.
-    HoldCommand update(double now_s, const std::optional<PixelOffset>& offset);
+    // The speeds to send now, from the LED's offset from home in the front camera and, if there
+    // is one, the side camera. Empty means not in view. Each direction only steers on its own
+    // camera, so losing the side view only stops forward and back.
+    HoldCommand update(double now_s, const std::optional<PixelOffset>& front,
+                       const std::optional<PixelOffset>& side = std::nullopt);
 
     HoldStage stage() const { return stage_; }
     std::optional<AxisScale> right_scale() const { return right_scale_; }
     std::optional<AxisScale> up_scale() const { return up_scale_; }
+    std::optional<AxisScale> forward_scale() const { return forward_scale_; }
 
   private:
     void enter(HoldStage stage, double now_s);
@@ -58,9 +66,11 @@ class HoldSession {
     HoldSessionParams params_;
     HoldStage stage_ = HoldStage::kHovering;
     double stage_start_s_ = 0.0;
-    PixelOffset before_nudge_;
+    PixelOffset before_nudge_;       // in the front camera
+    PixelOffset side_before_nudge_;  // in the side camera, for the forward nudge
     std::optional<AxisScale> right_scale_;
     std::optional<AxisScale> up_scale_;
+    std::optional<AxisScale> forward_scale_;
 };
 
 }  // namespace lpd

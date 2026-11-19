@@ -11,7 +11,8 @@
 // in its own window. Each camera has its own exposure and threshold.
 // Without --bridge it reads the cameras only, and with --latency switches the light.
 // With --bridge it steers the drone: Space takes control from the remote or hands it back, N
-// nudges right and then up, checks how the LED moved each time, and then holds home.
+// nudges right and then up (and with --side also forward, toward the front camera), checks how
+// the LED moved each time, and then holds home.
 // With --esp, B switches the light off for a moment, like the gap between two strokes. In the
 // dark the tracker guesses where the LED is and keeps steering on that guess.
 // Stop with Esc, a window's close button or Ctrl+C: all three hand the cameras back on auto
@@ -215,6 +216,10 @@ const char* stage_name(lpd::HoldStage stage) {
             return "nudging up";
         case lpd::HoldStage::kSettlingUp:
             return "settling up";
+        case lpd::HoldStage::kNudgingForward:
+            return "nudging forward";
+        case lpd::HoldStage::kSettlingForward:
+            return "settling forward";
         case lpd::HoldStage::kHolding:
             return "holding";
         case lpd::HoldStage::kRefused:
@@ -227,7 +232,8 @@ const char* stage_name(lpd::HoldStage stage) {
 // every frame. Its destructor hands control back to the remote, whichever way run_live ends.
 class Flight {
   public:
-    explicit Flight(const std::string& tablet_ipv4) : bridge_(tablet_ipv4) {}
+    Flight(const std::string& tablet_ipv4, bool with_forward)
+        : bridge_(tablet_ipv4), session_(lpd::HoldSessionParams{.with_forward = with_forward}) {}
     ~Flight() { hand_back(); }
 
     bool in_control() const { return in_control_; }
@@ -242,7 +248,7 @@ class Flight {
 
     void hand_back() {
         if (!in_control_) return;
-        bridge_.send_speed(0.0, 0.0);
+        bridge_.send_speed(0.0, 0.0, 0.0);
         for (int i = 0; i < 3; ++i) bridge_.virtual_stick(false);  // UDP can lose one
         in_control_ = false;
         std::cout << "Virtual Stick off: the remote steers.\n";
@@ -262,11 +268,20 @@ class Flight {
         return velocity;
     }
 
+    // The same for the side camera: forward and back is its x. Its y (up) has no measured scale.
+    lpd::PixelVelocity in_side_pixels(const lpd::HoldCommand& command) const {
+        lpd::PixelVelocity velocity;
+        if (session_.forward_scale())
+            velocity.x_px_s = command.forward_mps * session_.forward_scale()->px_per_m;
+        return velocity;
+    }
+
     // Sends this frame's speeds and returns them, for the screen and the log.
-    lpd::HoldCommand update(double now_s, const std::optional<lpd::PixelOffset>& offset) {
+    lpd::HoldCommand update(double now_s, const std::optional<lpd::PixelOffset>& front,
+                            const std::optional<lpd::PixelOffset>& side) {
         if (!in_control_) return {};
-        const lpd::HoldCommand command = session_.update(now_s, offset);
-        bridge_.send_speed(command.right_mps, command.up_mps);
+        const lpd::HoldCommand command = session_.update(now_s, front, side);
+        bridge_.send_speed(command.right_mps, command.forward_mps, command.up_mps);
         if (session_.stage() != shown_stage_) report_new_stage();
         return command;
     }
@@ -279,6 +294,9 @@ class Flight {
             std::cout << ": nudge checks passed, " << session_.right_scale()->px_per_m
                       << " px per metre right, " << session_.up_scale()->px_per_m
                       << " px per metre up";
+        if (shown_stage_ == lpd::HoldStage::kHolding && session_.forward_scale())
+            std::cout << ", " << session_.forward_scale()->px_per_m
+                      << " px per metre forward (side camera)";
         if (shown_stage_ == lpd::HoldStage::kRefused)
             std::cout << ": the LED did not move the way the nudge asked, so it only hovers";
         std::cout << "\n";
@@ -324,7 +342,8 @@ void write_log_line(std::ofstream& log, double time_s, const View& front, const 
                     const lpd::DarkPredictor& predictor) {
     log << std::format("{:.3f},", time_s);
     write_camera_columns(log, front.led, front.home);
-    log << std::format(",{},{:.3f},{:.3f},", stage, command.right_mps, command.up_mps);
+    log << std::format(",{},{:.3f},{:.3f},{:.3f},", stage, command.right_mps, command.up_mps,
+                       command.forward_mps);
     const auto guess = predictor.position();
     if (predictor.guessing() && guess) {
         log << std::format("1,{:.1f},{:.1f},", guess->x_px, guess->y_px);
@@ -364,7 +383,8 @@ void draw_guess(cv::Mat& frame, const lpd::DarkPredictor& predictor) {
 // What the tracker does with the drone, under the offset: the stage and the speeds it sends.
 void draw_flight(cv::Mat& frame, std::string_view stage, const lpd::HoldCommand& command) {
     const std::string text =
-        std::format("{}, right {:+.2f}, up {:+.2f} m/s", stage, command.right_mps, command.up_mps);
+        std::format("{}, right {:+.2f}, up {:+.2f}, forward {:+.2f} m/s", stage, command.right_mps,
+                    command.up_mps, command.forward_mps);
     cv::putText(frame, text, {20, 120}, cv::FONT_HERSHEY_SIMPLEX, 0.9, {255, 255, 0}, 2);
 }
 
@@ -392,15 +412,18 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
             return 1;
         }
         log << "time_s,found,x_px,y_px,home_set,offset_x_px,offset_y_px,stage,right_mps,up_mps,"
-               "guessing,guess_x_px,guess_y_px,side_found,side_x_px,side_y_px,side_home_set,"
+               "forward_mps,guessing,guess_x_px,guess_y_px,side_found,side_x_px,side_y_px,side_"
+               "home_set,"
                "side_offset_x_px,side_offset_y_px\n";
     }
     std::optional<Flight> flight;
-    if (!options.bridge.empty()) flight.emplace(options.bridge);
+    if (!options.bridge.empty()) flight.emplace(options.bridge, side_camera != nullptr);
     std::optional<lpd::UdpLedLink> light;
     if (!options.esp.empty()) light.emplace(options.esp, kEspPort);
     lpd::DarkPredictor predictor;
+    lpd::DarkPredictor side_predictor;
     lpd::PixelVelocity sent_px_s;           // last frame's command, as the camera sees it
+    lpd::PixelVelocity side_sent_px_s;      // the same, as the side camera sees it
     std::optional<double> light_back_at_s;  // while the light is off for B
     bool light_coming_back = false;         // B is over: switching the light on again
     double steer_on_guess_until_s = -1.0;   // B: the hold may use the guess until then
@@ -432,6 +455,9 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
         std::optional<lpd::PixelOffset> seen;
         if (led) seen = lpd::PixelOffset{led->x_px, led->y_px};
         predictor.update(now_s, seen, sent_px_s);
+        std::optional<lpd::PixelOffset> side_seen;
+        if (side && side->led) side_seen = lpd::PixelOffset{side->led->x_px, side->led->y_px};
+        if (side) side_predictor.update(now_s, side_seen, side_sent_px_s);
         if (planned_dark && guess_before && seen)
             std::cout << std::format("LED back: the guess was {:.0f} px off in x, {:.0f} in y\n",
                                      seen->x_px - guess_before->x_px,
@@ -449,9 +475,19 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
             const auto guess = *predictor.position();
             offset = home.offset_of({guess.x_px, guess.y_px, 0});
         }
+        std::optional<lpd::PixelOffset> side_offset;
+        if (side && side->led) {
+            side_offset = side->home.offset_of(*side->led);
+        } else if (side && planned_dark && holding && side_predictor.position()) {
+            const auto guess = *side_predictor.position();
+            side_offset = side->home.offset_of({guess.x_px, guess.y_px, 0});
+        }
         const lpd::HoldCommand command =
-            flight ? flight->update(now_s, offset) : lpd::HoldCommand{};
-        if (flight) sent_px_s = flight->in_pixels(command);
+            flight ? flight->update(now_s, offset, side_offset) : lpd::HoldCommand{};
+        if (flight) {
+            sent_px_s = flight->in_pixels(command);
+            side_sent_px_s = flight->in_side_pixels(command);
+        }
         const char* stage = flight && flight->in_control() ? stage_name(flight->stage()) : "remote";
         if (log.is_open()) write_log_line(log, now_s, front, side, stage, command, predictor);
 
@@ -483,6 +519,7 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
             if (side) {
                 draw_detection(side->frame, side->led);
                 draw_home(side->frame, side->home, side->led);
+                draw_guess(side->frame, side_predictor);
                 cv::imshow(kSideWindowName, side->frame);
             }
             const int key = cv::waitKey(1);
@@ -507,11 +544,14 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
                     flight->take_control();
             }
             if ((key == 'n' || key == 'N') && flight) {
-                if (flight->in_control() && led && offset)  // the camera's view, never a guess
+                // The cameras' real view, never a guess. With a side camera it must see the LED
+                // too, or the forward nudge would wait for it forever.
+                const bool side_ready = !side || (side->led && side_offset);
+                if (flight->in_control() && led && offset && side_ready)
                     flight->start_nudge(now_s, *offset);
                 else
-                    std::cout
-                        << "To nudge: set home with H, take control with Space, LED in view.\n";
+                    std::cout << "To nudge: set home with H, take control with Space, LED in view"
+                              << (side ? " of both cameras" : "") << ".\n";
             }
             if ((key == 'b' || key == 'B') && !light_back_at_s) {
                 if (light) {

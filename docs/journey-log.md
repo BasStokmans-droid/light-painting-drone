@@ -220,3 +220,14 @@ its own window, with its own exposure, threshold and home point.
 - Held by hand, the side camera found the LED in 31% of the frames, against 57% for the front camera. The strip faces
   the front camera, so from the side the LEDs are seen almost edge-on. In real flights it will most likely rarely see
   the LED, so the side camera needs something else to look at (infrared, next).
+
+## 2026-11-19: forward and back from the side camera (tests only)
+
+With a side camera, N now nudges three times: right, up, and then forward, toward the front camera. The forward nudge
+is measured in the side camera's picture, with the same check as the others, plus one extra: the front camera should
+barely see the drone move sideways while it goes forward. If it saw more sideways movement than the side camera saw
+forward movement, the nudge went the wrong way and the hold is refused. While holding, each direction only steers on
+its own camera: losing the side view only stops forward and back, right and up keep steering.
+
+- 72 engine tests pass, five of them new for this. Not flown, and not yet tried with the cameras: the side camera
+  rarely sees the LED, so this waits for a marker it can see.

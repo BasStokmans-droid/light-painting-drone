@@ -19,9 +19,9 @@ class BridgeLink {
     // On: our code steers. Off: the remote steers again.
     void virtual_stick(bool on) { sender_.send(on ? "vs on" : "vs off"); }
 
-    // Speeds in m/s, from the drone's point of view. Forward and turning stay zero.
-    void send_speed(double right_mps, double up_mps) {
-        sender_.send(std::format("v {:.3f} 0 {:.3f} 0", right_mps, up_mps));
+    // Speeds in m/s, from the drone's point of view. Turning stays zero.
+    void send_speed(double right_mps, double forward_mps, double up_mps) {
+        sender_.send(std::format("v {:.3f} {:.3f} {:.3f} 0", right_mps, forward_mps, up_mps));
     }
 
   private:
