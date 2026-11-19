@@ -1,16 +1,20 @@
-// lpd_tracker: finds the LED in the webcam image, live.
+// lpd_tracker: finds the LED in the webcam images, live.
 //
-// Live view:   lpd_tracker [--camera N] [--threshold 0-255] [--exposure VALUE] [--frames N]
+// Live view:   lpd_tracker [--front NAME] [--side NAME] [--threshold 0-255] [--exposure VALUE]
+//                          [--side-threshold 0-255] [--side-exposure VALUE] [--frames N]
 //                          [--save FILE] [--log FILE] [--no-window] [--bridge IP --on-site]
 //                          [--esp IP]
 // Delay test:  lpd_tracker --latency --esp IP   (time from "LED on" to "camera sees it")
 //
-// Without --bridge it reads the camera only, and with --latency switches the light.
+// Cameras are picked by part of their name (the numbers Windows gives them can change):
+// the front camera is "UGREEN" unless --front says otherwise, and --side adds a second camera
+// in its own window. Each camera has its own exposure and threshold.
+// Without --bridge it reads the cameras only, and with --latency switches the light.
 // With --bridge it steers the drone: Space takes control from the remote or hands it back, N
 // nudges right and then up, checks how the LED moved each time, and then holds home.
 // With --esp, B switches the light off for a moment, like the gap between two strokes. In the
 // dark the tracker guesses where the LED is and keeps steering on that guess.
-// Stop with Esc, the window's close button or Ctrl+C: all three hand the camera back on auto
+// Stop with Esc, a window's close button or Ctrl+C: all three hand the cameras back on auto
 // exposure. A crash or killing the process does not.
 
 #include <algorithm>
@@ -31,6 +35,7 @@
 #include <vector>
 
 #include "lpd/bridge_link.hpp"
+#include "lpd/camera_list.hpp"
 #include "lpd/color.hpp"
 #include "lpd/dark_predictor.hpp"
 #include "lpd/hold_session.hpp"
@@ -62,12 +67,18 @@ constexpr auto kDarkSettle = std::chrono::milliseconds(700);
 constexpr lpd::Rgbw kLedWhite{0, 0, 0, 255};
 constexpr double kBlankTime_s = 1.0;      // B: how long the light stays off
 constexpr double kReacquireTime_s = 0.5;  // after the light is back on, the camera needs a moment
-const char* const kWindowName = "LED tracker (H home, Space control, N nudge, B dark, Esc quits)";
+const char* const kWindowName = "Front camera (H home, Space control, N nudge, B dark, Esc quits)";
+const char* const kSideWindowName = "Side camera";
 
 struct Options {
-    int camera = 0;
+    std::string front = "UGREEN";  // part of the front camera's name
+    std::string side;              // part of the side camera's name; empty: front camera only
     int width = 1280;
     int height = 720;
+    // The side camera (FHD Camera) only sends raw video: 1280 x 720 of that does about 5 frames
+    // a second over USB, 640 x 480 does 30.
+    int side_width = 640;
+    int side_height = 480;
     int fps = 60;
     double exposure = -8.0;  // DirectShow scale, roughly log2(seconds): lower is darker
     int frames = 0;          // 0 means run until Esc
@@ -79,6 +90,8 @@ struct Options {
     std::string bridge;    // the tablet's address: with it, the tracker steers the drone
     bool on_site = false;  // confirms you are next to the drone, holding the remote
     lpd::TrackerConfig tracker;
+    std::optional<double> side_exposure;  // empty: the same as the front camera
+    std::optional<int> side_threshold;
 };
 
 std::optional<Options> parse(int argc, char** argv) {
@@ -88,8 +101,14 @@ std::optional<Options> parse(int argc, char** argv) {
         const char* value = i + 1 < argc ? argv[i + 1] : nullptr;
         const auto needs_value = arg != "--no-window" && arg != "--latency" && arg != "--on-site";
         if (needs_value && value == nullptr) return std::nullopt;
-        if (arg == "--camera")
-            options.camera = std::stoi(value);
+        if (arg == "--front")
+            options.front = value;
+        else if (arg == "--side")
+            options.side = value;
+        else if (arg == "--side-exposure")
+            options.side_exposure = std::stod(value);
+        else if (arg == "--side-threshold")
+            options.side_threshold = std::stoi(value);
         else if (arg == "--threshold")
             options.tracker.brightness_threshold = std::stoi(value);
         else if (arg == "--exposure")
@@ -120,20 +139,32 @@ std::optional<Options> parse(int argc, char** argv) {
     return options;
 }
 
-bool open_camera(cv::VideoCapture& camera, const Options& options) {
-    if (!camera.open(options.camera, cv::CAP_DSHOW)) return false;
+// The video format the driver picked, as its four letters (MJPG, YUY2, ...).
+std::string format_name(const cv::VideoCapture& camera) {
+    const auto code = static_cast<unsigned>(camera.get(cv::CAP_PROP_FOURCC));
+    std::string name;
+    for (int shift = 0; shift < 32; shift += 8) name += static_cast<char>((code >> shift) & 0xFF);
+    return name;
+}
+
+bool open_camera(cv::VideoCapture& camera, int index, cv::Size size, double exposure,
+                 const Options& options, std::string_view label) {
+    if (!camera.open(index, cv::CAP_DSHOW)) return false;
+    camera.set(cv::CAP_PROP_FRAME_WIDTH, size.width);
+    camera.set(cv::CAP_PROP_FRAME_HEIGHT, size.height);
+    // MJPG (compressed) after the size: some drivers only take it then, and without it two
+    // cameras' raw video doesn't fit through USB at a useful frame rate.
     camera.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
-    camera.set(cv::CAP_PROP_FRAME_WIDTH, options.width);
-    camera.set(cv::CAP_PROP_FRAME_HEIGHT, options.height);
     camera.set(cv::CAP_PROP_FPS, options.fps);
     camera.set(cv::CAP_PROP_BUFFERSIZE, 1);  // an old frame in a queue is added delay
     // Manual: auto exposure would brighten the room and blur the LED.
     camera.set(cv::CAP_PROP_AUTO_EXPOSURE, kManualExposure);
-    camera.set(cv::CAP_PROP_EXPOSURE, options.exposure);
-    std::cout << "Camera " << options.camera << ": " << camera.get(cv::CAP_PROP_FRAME_WIDTH)
+    camera.set(cv::CAP_PROP_EXPOSURE, exposure);
+    // What the driver reports back: a camera that can't do a setting often picks another quietly.
+    std::cout << label << " camera " << index << ": " << camera.get(cv::CAP_PROP_FRAME_WIDTH)
               << " x " << camera.get(cv::CAP_PROP_FRAME_HEIGHT) << ", requested " << options.fps
               << " fps, driver reports " << camera.get(cv::CAP_PROP_FPS) << ", exposure "
-              << camera.get(cv::CAP_PROP_EXPOSURE) << "\n";
+              << camera.get(cv::CAP_PROP_EXPOSURE) << ", format " << format_name(camera) << "\n";
     return true;
 }
 
@@ -259,11 +290,11 @@ class Flight {
     lpd::HoldStage shown_stage_ = lpd::HoldStage::kHovering;
 };
 
-// One CSV line per frame. An empty cell means "no value": no LED in view, or no home set yet.
-void write_log_line(std::ofstream& log, double time_s, const std::optional<lpd::LedDetection>& led,
-                    const lpd::HomePoint& home, std::string_view stage,
-                    const lpd::HoldCommand& command, const lpd::DarkPredictor& predictor) {
-    log << std::format("{:.3f},{},", time_s, led ? 1 : 0);
+// One camera's columns: found, x_px, y_px, home_set, offset_x_px, offset_y_px.
+// An empty cell means "no value": no LED in view, or no home set yet.
+void write_camera_columns(std::ofstream& log, const std::optional<lpd::LedDetection>& led,
+                          const lpd::HomePoint& home) {
+    log << (led ? 1 : 0) << ',';
     if (led) {
         log << std::format("{:.1f},{:.1f},", led->x_px, led->y_px);
     } else {
@@ -277,13 +308,49 @@ void write_log_line(std::ofstream& log, double time_s, const std::optional<lpd::
     } else {
         log << ',';
     }
+}
+
+// One camera's view: what it saw this frame, and its own home point.
+struct View {
+    cv::Mat frame;
+    std::optional<lpd::LedDetection> led;
+    lpd::HomePoint home;
+    int detected_count = 0;
+};
+
+// One CSV line per frame: the front camera, the flight, the guess, then the side camera.
+void write_log_line(std::ofstream& log, double time_s, const View& front, const View* side,
+                    std::string_view stage, const lpd::HoldCommand& command,
+                    const lpd::DarkPredictor& predictor) {
+    log << std::format("{:.3f},", time_s);
+    write_camera_columns(log, front.led, front.home);
     log << std::format(",{},{:.3f},{:.3f},", stage, command.right_mps, command.up_mps);
     const auto guess = predictor.position();
     if (predictor.guessing() && guess) {
-        log << std::format("1,{:.1f},{:.1f}\n", guess->x_px, guess->y_px);
+        log << std::format("1,{:.1f},{:.1f},", guess->x_px, guess->y_px);
     } else {
-        log << "0,,\n";
+        log << "0,,,";
     }
+    write_camera_columns(log, side ? side->led : std::nullopt,
+                         side ? side->home : lpd::HomePoint{});
+    log << '\n';
+}
+
+// The measured frame rate, top right: the guess in the dark assumes about 50 frames a second.
+void draw_fps(cv::Mat& frame, double fps) {
+    cv::putText(frame, std::format("{:.0f} fps", fps), {frame.cols - 140, 40},
+                cv::FONT_HERSHEY_SIMPLEX, 0.9, {200, 200, 200}, 2);
+}
+
+// Reads one frame from each camera, as close together in time as possible: first both grab a
+// picture, then both hand it over. Reading them one after the other would add a frame of delay.
+bool read_frames(cv::VideoCapture& front_camera, cv::VideoCapture* side_camera, View& front,
+                 View* side) {
+    if (!front_camera.grab()) return false;
+    if (side_camera && !side_camera->grab()) return false;
+    if (!front_camera.retrieve(front.frame) || front.frame.empty()) return false;
+    if (side_camera && (!side_camera->retrieve(side->frame) || side->frame.empty())) return false;
+    return true;
 }
 
 // The guess while the LED can't be seen: a magenta circle where the tracker thinks it is.
@@ -301,14 +368,21 @@ void draw_flight(cv::Mat& frame, std::string_view stage, const lpd::HoldCommand&
     cv::putText(frame, text, {20, 120}, cv::FONT_HERSHEY_SIMPLEX, 0.9, {255, 255, 0}, 2);
 }
 
-int run_live(cv::VideoCapture& camera, const Options& options) {
-    cv::Mat frame;
+int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Options& options) {
+    View front;
+    std::optional<View> side_view;
+    if (side_camera) side_view.emplace();
+    View* side = side_view ? &*side_view : nullptr;
+    lpd::TrackerConfig side_tracker = options.tracker;
+    if (options.side_threshold) side_tracker.brightness_threshold = *options.side_threshold;
+    // Short names for the front camera's view, which the flight code below steers on.
+    cv::Mat& frame = front.frame;
+    std::optional<lpd::LedDetection>& led = front.led;
+    lpd::HomePoint& home = front.home;
     int frame_count = 0;
-    int detected_count = 0;
     int window_frames = 0;
+    double fps = 0.0;
     auto window_start = Clock::now();
-    std::optional<lpd::LedDetection> led;
-    lpd::HomePoint home;
     const auto run_start = Clock::now();
     std::ofstream log;
     if (!options.log.empty()) {
@@ -318,7 +392,8 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
             return 1;
         }
         log << "time_s,found,x_px,y_px,home_set,offset_x_px,offset_y_px,stage,right_mps,up_mps,"
-               "guessing,guess_x_px,guess_y_px\n";
+               "guessing,guess_x_px,guess_y_px,side_found,side_x_px,side_y_px,side_home_set,"
+               "side_offset_x_px,side_offset_y_px\n";
     }
     std::optional<Flight> flight;
     if (!options.bridge.empty()) flight.emplace(options.bridge);
@@ -331,14 +406,16 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
     double steer_on_guess_until_s = -1.0;   // B: the hold may use the guess until then
 
     while ((options.frames == 0 || frame_count < options.frames) && !g_stop_requested) {
-        if (!camera.read(frame) || frame.empty()) {
-            std::cerr << "The camera stopped sending frames.\n";
+        if (!read_frames(camera, side_camera, front, side)) {
+            std::cerr << "A camera stopped sending frames.\n";
             return 1;
         }
         led = lpd::find_led(frame, options.tracker);
+        if (side) side->led = lpd::find_led(side->frame, side_tracker);
         ++frame_count;
         ++window_frames;
-        if (led) ++detected_count;
+        if (led) ++front.detected_count;
+        if (side && side->led) ++side->detected_count;
         const double now_s = seconds_since(run_start);
         const bool planned_dark = now_s < steer_on_guess_until_s;
         if (light_back_at_s && now_s >= *light_back_at_s) {
@@ -376,16 +453,23 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
             flight ? flight->update(now_s, offset) : lpd::HoldCommand{};
         if (flight) sent_px_s = flight->in_pixels(command);
         const char* stage = flight && flight->in_control() ? stage_name(flight->stage()) : "remote";
-        if (log.is_open()) write_log_line(log, now_s, led, home, stage, command, predictor);
+        if (log.is_open()) write_log_line(log, now_s, front, side, stage, command, predictor);
 
         const double elapsed = seconds_since(window_start);
         if (elapsed >= 1.0) {
-            std::cout << window_frames / elapsed << " fps  ";
+            fps = window_frames / elapsed;
+            std::cout << fps << " fps  ";
             if (led)
                 std::cout << "LED at (" << led->x_px << ", " << led->y_px << "), area "
-                          << led->area_px << " px\n";
+                          << led->area_px << " px";
             else
-                std::cout << "no LED\n";
+                std::cout << "no LED";
+            if (side && side->led)
+                std::cout << "  side: LED at (" << side->led->x_px << ", " << side->led->y_px
+                          << "), area " << side->led->area_px << " px";
+            else if (side)
+                std::cout << "  side: no LED";
+            std::cout << "\n";
             window_frames = 0;
             window_start = Clock::now();
         }
@@ -394,13 +478,27 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
             draw_home(frame, home, led);
             draw_guess(frame, predictor);
             if (flight) draw_flight(frame, stage, command);
+            draw_fps(frame, fps);
             cv::imshow(kWindowName, frame);
+            if (side) {
+                draw_detection(side->frame, side->led);
+                draw_home(side->frame, side->home, side->led);
+                cv::imshow(kSideWindowName, side->frame);
+            }
             const int key = cv::waitKey(1);
             if (key == 27) break;
             if (cv::getWindowProperty(kWindowName, cv::WND_PROP_VISIBLE) < 1) break;  // closed
-            if ((key == 'h' || key == 'H') && led) {
-                home.set(*led);
-                std::cout << "Home set at (" << led->x_px << ", " << led->y_px << ")\n";
+            if (side && cv::getWindowProperty(kSideWindowName, cv::WND_PROP_VISIBLE) < 1) break;
+            if (key == 'h' || key == 'H') {
+                if (led) {
+                    home.set(*led);
+                    std::cout << "Home set at (" << led->x_px << ", " << led->y_px << ")\n";
+                }
+                if (side && side->led) {
+                    side->home.set(*side->led);
+                    std::cout << "Side home set at (" << side->led->x_px << ", " << side->led->y_px
+                              << ")\n";
+                }
             }
             if (key == ' ' && flight) {
                 if (flight->in_control())
@@ -430,7 +528,10 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
     if (light_back_at_s || light_coming_back) {  // stopped while dark: light back on
         for (int i = 0; i < 3; ++i) light->send(kLedWhite);
     }
-    std::cout << "LED found in " << detected_count << " of " << frame_count << " frames\n";
+    std::cout << "LED found in " << front.detected_count << " of " << frame_count << " frames\n";
+    if (side)
+        std::cout << "Side camera: LED found in " << side->detected_count << " of " << frame_count
+                  << " frames\n";
     if (!options.save.empty() && !frame.empty()) {
         draw_detection(frame, led);
         draw_home(frame, home, led);
@@ -496,19 +597,52 @@ int run_latency(cv::VideoCapture& camera, const Options& options) {
 int main(int argc, char** argv) {
     const auto options = parse(argc, argv);
     if (!options) {
-        std::cerr << "Usage: lpd_tracker [--camera N] [--threshold 0-255] [--exposure VALUE] "
-                     "[--frames N] [--save FILE] [--log FILE] [--no-window] [--latency --esp IP]\n"
-                     "                   [--bridge IP --on-site] [--esp IP]\n";
+        std::cerr
+            << "Usage: lpd_tracker [--front NAME] [--side NAME] [--threshold 0-255] "
+               "[--exposure VALUE]\n"
+               "                   [--side-threshold 0-255] [--side-exposure VALUE] "
+               "[--frames N] [--save FILE] [--log FILE]\n"
+               "                   [--no-window] [--latency --esp IP] [--bridge IP --on-site] "
+               "[--esp IP]\n";
         return 2;
     }
+    const auto names = lpd::list_cameras();
+    std::cout << "Cameras:";
+    for (std::size_t i = 0; i < names.size(); ++i) std::cout << "  " << i << " " << names[i];
+    std::cout << "\n";
+    const auto front_index = lpd::find_camera(names, options->front);
+    if (!front_index) {
+        std::cerr << "No single camera has \"" << options->front << "\" in its name.\n";
+        return 1;
+    }
+    std::optional<int> side_index;
+    if (!options->side.empty()) {
+        side_index = lpd::find_camera(names, options->side);
+        if (!side_index || *side_index == *front_index) {
+            std::cerr << "No single other camera has \"" << options->side << "\" in its name.\n";
+            return 1;
+        }
+    }
+
     cv::VideoCapture camera;
-    if (!open_camera(camera, *options)) {
-        std::cerr << "Could not open camera " << options->camera << ".\n";
+    if (!open_camera(camera, *front_index, {options->width, options->height}, options->exposure,
+                     *options, "Front")) {
+        std::cerr << "Could not open the front camera.\n";
+        return 1;
+    }
+    cv::VideoCapture side_camera;
+    if (side_index &&
+        !open_camera(side_camera, *side_index, {options->side_width, options->side_height},
+                     options->side_exposure.value_or(options->exposure), *options, "Side")) {
+        std::cerr << "Could not open the side camera.\n";
+        restore_auto_exposure(camera);
         return 1;
     }
     std::signal(SIGINT, on_ctrl_c);
-    const int result =
-        options->latency ? run_latency(camera, *options) : run_live(camera, *options);
+    const int result = options->latency
+                           ? run_latency(camera, *options)
+                           : run_live(camera, side_index ? &side_camera : nullptr, *options);
     restore_auto_exposure(camera);
+    if (side_index) restore_auto_exposure(side_camera);
     return result;
 }
