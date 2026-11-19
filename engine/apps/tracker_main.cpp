@@ -5,8 +5,8 @@
 // Delay test:  lpd_tracker --latency --esp IP   (time from "LED on" to "camera sees it")
 //
 // Without --bridge it reads the camera only, and with --latency switches the light.
-// With --bridge it steers the drone sideways: Space takes control from the remote or hands it
-// back, N nudges right, checks how the LED moved, and then holds home.
+// With --bridge it steers the drone: Space takes control from the remote or hands it back, N
+// nudges right and then up, checks how the LED moved each time, and then holds home.
 // Stop with Esc, the window's close button or Ctrl+C: all three hand the camera back on auto
 // exposure. A crash or killing the process does not.
 
@@ -169,10 +169,14 @@ const char* stage_name(lpd::HoldStage stage) {
     switch (stage) {
         case lpd::HoldStage::kHovering:
             return "hovering";
-        case lpd::HoldStage::kNudging:
-            return "nudging";
-        case lpd::HoldStage::kSettling:
-            return "settling";
+        case lpd::HoldStage::kNudgingRight:
+            return "nudging right";
+        case lpd::HoldStage::kSettlingRight:
+            return "settling right";
+        case lpd::HoldStage::kNudgingUp:
+            return "nudging up";
+        case lpd::HoldStage::kSettlingUp:
+            return "settling up";
         case lpd::HoldStage::kHolding:
             return "holding";
         case lpd::HoldStage::kRefused:
@@ -181,8 +185,8 @@ const char* stage_name(lpd::HoldStage stage) {
     return "?";
 }
 
-// The drone side of the tracker, only with --bridge. While it has control it sends a sideways
-// speed every frame. Its destructor hands control back to the remote, whichever way run_live ends.
+// The drone side of the tracker, only with --bridge. While it has control it sends the speeds
+// every frame. Its destructor hands control back to the remote, whichever way run_live ends.
 class Flight {
   public:
     explicit Flight(const std::string& tablet_ipv4) : bridge_(tablet_ipv4) {}
@@ -200,7 +204,7 @@ class Flight {
 
     void hand_back() {
         if (!in_control_) return;
-        bridge_.send_right_speed(0.0);
+        bridge_.send_speed(0.0, 0.0);
         for (int i = 0; i < 3; ++i) bridge_.virtual_stick(false);  // UDP can lose one
         in_control_ = false;
         std::cout << "Virtual Stick off: the remote steers.\n";
@@ -210,13 +214,13 @@ class Flight {
         session_.start_nudge(now_s, offset);
     }
 
-    // Sends this frame's speed and returns it, for the screen and the log.
-    double update(double now_s, const std::optional<lpd::PixelOffset>& offset) {
-        if (!in_control_) return 0.0;
-        const double right_mps = session_.update(now_s, offset);
-        bridge_.send_right_speed(right_mps);
+    // Sends this frame's speeds and returns them, for the screen and the log.
+    lpd::HoldCommand update(double now_s, const std::optional<lpd::PixelOffset>& offset) {
+        if (!in_control_) return {};
+        const lpd::HoldCommand command = session_.update(now_s, offset);
+        bridge_.send_speed(command.right_mps, command.up_mps);
         if (session_.stage() != shown_stage_) report_new_stage();
-        return right_mps;
+        return command;
     }
 
   private:
@@ -224,10 +228,11 @@ class Flight {
         shown_stage_ = session_.stage();
         std::cout << "Now " << stage_name(shown_stage_);
         if (shown_stage_ == lpd::HoldStage::kHolding)
-            std::cout << ": nudge check passed, " << session_.scale()->px_per_m_right
-                      << " px per metre to the right";
+            std::cout << ": nudge checks passed, " << session_.right_scale()->px_per_m
+                      << " px per metre right, " << session_.up_scale()->px_per_m
+                      << " px per metre up";
         if (shown_stage_ == lpd::HoldStage::kRefused)
-            std::cout << ": the LED did not move sideways enough, so it only hovers";
+            std::cout << ": the LED did not move the way the nudge asked, so it only hovers";
         std::cout << "\n";
     }
 
@@ -239,7 +244,8 @@ class Flight {
 
 // One CSV line per frame. An empty cell means "no value": no LED in view, or no home set yet.
 void write_log_line(std::ofstream& log, double time_s, const std::optional<lpd::LedDetection>& led,
-                    const lpd::HomePoint& home, std::string_view stage, double right_mps) {
+                    const lpd::HomePoint& home, std::string_view stage,
+                    const lpd::HoldCommand& command) {
     log << std::format("{:.3f},{},", time_s, led ? 1 : 0);
     if (led) {
         log << std::format("{:.1f},{:.1f},", led->x_px, led->y_px);
@@ -254,12 +260,13 @@ void write_log_line(std::ofstream& log, double time_s, const std::optional<lpd::
     } else {
         log << ',';
     }
-    log << std::format(",{},{:.3f}\n", stage, right_mps);
+    log << std::format(",{},{:.3f},{:.3f}\n", stage, command.right_mps, command.up_mps);
 }
 
-// What the tracker does with the drone, under the offset: the stage and the speed it sends.
-void draw_flight(cv::Mat& frame, std::string_view stage, double right_mps) {
-    const std::string text = std::format("{}, right {:+.2f} m/s", stage, right_mps);
+// What the tracker does with the drone, under the offset: the stage and the speeds it sends.
+void draw_flight(cv::Mat& frame, std::string_view stage, const lpd::HoldCommand& command) {
+    const std::string text =
+        std::format("{}, right {:+.2f}, up {:+.2f} m/s", stage, command.right_mps, command.up_mps);
     cv::putText(frame, text, {20, 120}, cv::FONT_HERSHEY_SIMPLEX, 0.9, {255, 255, 0}, 2);
 }
 
@@ -279,7 +286,7 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
             std::cerr << "Could not open the log file " << options.log << ".\n";
             return 1;
         }
-        log << "time_s,found,x_px,y_px,home_set,offset_x_px,offset_y_px,stage,right_mps\n";
+        log << "time_s,found,x_px,y_px,home_set,offset_x_px,offset_y_px,stage,right_mps,up_mps\n";
     }
     std::optional<Flight> flight;
     if (!options.bridge.empty()) flight.emplace(options.bridge);
@@ -296,9 +303,10 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
         const double now_s = seconds_since(run_start);
         std::optional<lpd::PixelOffset> offset;
         if (led) offset = home.offset_of(*led);
-        const double right_mps = flight ? flight->update(now_s, offset) : 0.0;
+        const lpd::HoldCommand command =
+            flight ? flight->update(now_s, offset) : lpd::HoldCommand{};
         const char* stage = flight && flight->in_control() ? stage_name(flight->stage()) : "remote";
-        if (log.is_open()) write_log_line(log, now_s, led, home, stage, right_mps);
+        if (log.is_open()) write_log_line(log, now_s, led, home, stage, command);
 
         const double elapsed = seconds_since(window_start);
         if (elapsed >= 1.0) {
@@ -314,7 +322,7 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
         if (options.window) {
             draw_detection(frame, led);
             draw_home(frame, home, led);
-            if (flight) draw_flight(frame, stage, right_mps);
+            if (flight) draw_flight(frame, stage, command);
             cv::imshow(kWindowName, frame);
             const int key = cv::waitKey(1);
             if (key == 27) break;
