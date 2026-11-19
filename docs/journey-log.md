@@ -256,3 +256,11 @@ The code for the front and side cameras, which had been written twice, is now on
 - Infrared, tried with a TV remote: the UGREEN showed a flicker only very close to the lens, so its filter blocks most
   infrared. At a brighter setting it also sees the painting LED and the room, so infrared would need cameras that
   block visible light. Put on hold; the dim room with drone detection works with the cameras we have.
+
+## 2026-11-19: the side camera stayed dark
+
+After a run with both cameras, the UGREEN was back to normal in other apps, but the FHD Camera stayed dark. OpenCV
+switches auto exposure back on with two flags at once, and the FHD's driver ignores that. The tracker now remembers
+each camera's exposure before it changes anything, puts that value back first, and only then asks for auto. Checked:
+a second run reads back the value the first run restored. For a camera that is already stuck, `--camera-settings
+NAME` opens the driver's own settings window, to switch auto exposure on by hand.

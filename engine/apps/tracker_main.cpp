@@ -4,6 +4,8 @@
 //                          [--side-threshold 0-255] [--side-exposure VALUE] [--frames N]
 //                          [--save FILE] [--log FILE] [--no-window] [--bridge IP --on-site]
 //                          [--esp IP]
+// Camera reset: lpd_tracker --camera-settings NAME   (the driver's own settings window, to
+//                          switch auto exposure back on by hand)
 // Delay test:  lpd_tracker --latency --esp IP   (time from "LED on" to "camera sees it")
 //
 // Cameras are picked by part of their name (the numbers Windows gives them can change):
@@ -78,6 +80,7 @@ const char* const kSideWindowName = "Side camera";
 
 struct Options {
     std::string front = "UGREEN";  // part of the front camera's name
+    std::string camera_settings;   // --camera-settings NAME: only show that camera's settings
     std::string side;              // part of the side camera's name; empty: front camera only
     int width = 1280;
     int height = 720;
@@ -109,6 +112,8 @@ std::optional<Options> parse(int argc, char** argv) {
         if (needs_value && value == nullptr) return std::nullopt;
         if (arg == "--front")
             options.front = value;
+        else if (arg == "--camera-settings")
+            options.camera_settings = value;
         else if (arg == "--side")
             options.side = value;
         else if (arg == "--side-exposure")
@@ -153,9 +158,12 @@ std::string format_name(const cv::VideoCapture& camera) {
     return name;
 }
 
-bool open_camera(cv::VideoCapture& camera, int index, cv::Size size, double exposure,
-                 const Options& options, std::string_view label) {
-    if (!camera.open(index, cv::CAP_DSHOW)) return false;
+// Opens a camera and sets it up for finding the LED. Returns the exposure it had before, to put
+// back at the end, or nothing if it would not open.
+std::optional<double> open_camera(cv::VideoCapture& camera, int index, cv::Size size,
+                                  double exposure, const Options& options, std::string_view label) {
+    if (!camera.open(index, cv::CAP_DSHOW)) return std::nullopt;
+    const double exposure_before = camera.get(cv::CAP_PROP_EXPOSURE);
     camera.set(cv::CAP_PROP_FRAME_WIDTH, size.width);
     camera.set(cv::CAP_PROP_FRAME_HEIGHT, size.height);
     // MJPG (compressed) after the size: some drivers only take it then, and without it two
@@ -170,14 +178,34 @@ bool open_camera(cv::VideoCapture& camera, int index, cv::Size size, double expo
     std::cout << label << " camera " << index << ": " << camera.get(cv::CAP_PROP_FRAME_WIDTH)
               << " x " << camera.get(cv::CAP_PROP_FRAME_HEIGHT) << ", requested " << options.fps
               << " fps, driver reports " << camera.get(cv::CAP_PROP_FPS) << ", exposure "
-              << camera.get(cv::CAP_PROP_EXPOSURE) << ", format " << format_name(camera) << "\n";
-    return true;
+              << camera.get(cv::CAP_PROP_EXPOSURE) << " (was " << exposure_before << "), format "
+              << format_name(camera) << "\n";
+    return exposure_before;
 }
 
 // The camera driver keeps settings after the program ends, so without this the webcam stays
-// dark in every other app.
-void restore_auto_exposure(cv::VideoCapture& camera) {
+// dark in every other app. First the exposure it had before, then auto: some drivers (the FHD
+// Camera) ignore the request for auto, and then at least the old brightness is back.
+void restore_camera(cv::VideoCapture& camera, double exposure_before) {
+    camera.set(cv::CAP_PROP_EXPOSURE, exposure_before);
     camera.set(cv::CAP_PROP_AUTO_EXPOSURE, kAutoExposure);
+}
+
+// --camera-settings NAME: shows that camera with its driver's own settings window, to switch
+// auto exposure back on by hand when a driver ignores the tracker's request. Esc closes it.
+int show_camera_settings(int index) {
+    cv::VideoCapture camera;
+    if (!camera.open(index, cv::CAP_DSHOW)) {
+        std::cerr << "Could not open that camera.\n";
+        return 1;
+    }
+    camera.set(cv::CAP_PROP_SETTINGS, 1);
+    cv::Mat frame;
+    while (!g_stop_requested && camera.read(frame) && !frame.empty()) {
+        cv::imshow("Camera settings (Esc closes)", frame);
+        if (cv::waitKey(30) == 27) break;
+    }
+    return 0;
 }
 
 cv::Point to_point(const lpd::LedDetection& led) {
@@ -708,25 +736,41 @@ int main(int argc, char** argv) {
         }
     }
 
+    std::signal(SIGINT, on_ctrl_c);
+    if (!options->camera_settings.empty()) {
+        const auto index = lpd::find_camera(names, options->camera_settings);
+        if (!index) {
+            std::cerr << "No single camera has \"" << options->camera_settings
+                      << "\" in its name.\n";
+            return 1;
+        }
+        return show_camera_settings(*index);
+    }
+
     cv::VideoCapture camera;
-    if (!open_camera(camera, *front_index, {options->width, options->height}, options->exposure,
-                     *options, "Front")) {
+    const auto front_exposure_before =
+        open_camera(camera, *front_index, {options->width, options->height}, options->exposure,
+                    *options, "Front");
+    if (!front_exposure_before) {
         std::cerr << "Could not open the front camera.\n";
         return 1;
     }
     cv::VideoCapture side_camera;
-    if (side_index &&
-        !open_camera(side_camera, *side_index, {options->side_width, options->side_height},
-                     options->side_exposure.value_or(options->exposure), *options, "Side")) {
-        std::cerr << "Could not open the side camera.\n";
-        restore_auto_exposure(camera);
-        return 1;
+    std::optional<double> side_exposure_before;
+    if (side_index) {
+        side_exposure_before =
+            open_camera(side_camera, *side_index, {options->side_width, options->side_height},
+                        options->side_exposure.value_or(options->exposure), *options, "Side");
+        if (!side_exposure_before) {
+            std::cerr << "Could not open the side camera.\n";
+            restore_camera(camera, *front_exposure_before);
+            return 1;
+        }
     }
-    std::signal(SIGINT, on_ctrl_c);
     const int result = options->latency
                            ? run_latency(camera, *options)
                            : run_live(camera, side_index ? &side_camera : nullptr, *options);
-    restore_auto_exposure(camera);
-    if (side_index) restore_auto_exposure(side_camera);
+    restore_camera(camera, *front_exposure_before);
+    if (side_exposure_before) restore_camera(side_camera, *side_exposure_before);
     return result;
 }
