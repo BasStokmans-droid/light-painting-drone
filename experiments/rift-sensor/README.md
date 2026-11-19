@@ -1,6 +1,6 @@
 # Experiment: an Oculus Rift sensor as an infrared tracking camera
 
-**Status:** research done, no code yet, nothing tested on the sensor.
+**Status:** research done; a read-only probe works; no picture yet.
 
 This is a test, kept apart from the tracker: its own branch (`experiment/rift-sensor`, from `main`) and its own
 folder. Nothing in `engine/` depends on it. If it works, a later branch can connect it to the tracker. If it doesn't,
@@ -70,6 +70,38 @@ Each step is tried and written down here before the next one.
 - Sensor found on the PC: vendor-specific class, Oculus driver, so not a webcam to Windows.
 - Read the open driver's code: picture format, USB stream setup, sensor setup and the trigger step (above).
 - Nothing written to the sensor yet; no driver changed.
+- Downloaded libusb 1.0.30 (`libusb-1.0.30.7z`, 7,484,182 bytes) from the official GitHub release. Its signature
+  checked out: signed by Tormod Volden (libusb's release manager) with subkey `9C7E A949 ... AA06 3907 9EFB 61B9` of
+  the key the release note names (`C681 8737 9B23 DE9E FC46 651E 2C80 FF56 C683 0A0E`), from libusb's own KEYS file.
+  Unpacked into `third_party/`, which stays out of git.
+- `rift_probe` (only reads the descriptors, never opens the device) confirms the layout of the open driver:
+
+  ```
+  Device 2833:0211 on bus 1, port 3, speed super (USB 3)
+    interface 0, alternate setting 0: class 0xff, subclass 0x01, 1 endpoints
+      endpoint 0x83 (in), interrupt, max packet 32 bytes
+    interface 1, alternate setting 0: class 0xff, subclass 0x02, 0 endpoints
+    interface 1, alternate setting 1: class 0xff, subclass 0x02, 1 endpoints
+      endpoint 0x81 (in), isochronous, max packet 1024 bytes
+    interface 1, alternate setting 2: class 0xff, subclass 0x02, 1 endpoints
+      endpoint 0x81 (in), isochronous, max packet 1024 bytes
+  ```
+
+  Interface 0 is the control side (subclass 1, like a webcam's video control), interface 1 the picture stream
+  (subclass 2, video streaming). 1024 bytes per packet at USB 3 speed; the open driver asks for 3072, which fits
+  USB 3's bursts of up to three packets.
+
+## How to build
+
+libusb is not in git. To get it: download `libusb-1.0.30.7z` from <https://github.com/libusb/libusb/releases/tag/v1.0.30>,
+check its signature (`gpg --verify`, with the keys from libusb's `KEYS` file), and unpack it into
+`experiments/rift-sensor/third_party/libusb-1.0.30/`. Then, from the repository root:
+
+```
+cmake -S experiments/rift-sensor -B build/rift-sensor
+cmake --build build/rift-sensor --config Release
+buildift-sensorReleaseift_probe.exe
+```
 
 ## Sources and licence
 
