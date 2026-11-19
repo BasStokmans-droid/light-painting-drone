@@ -231,3 +231,14 @@ its own camera: losing the side view only stops forward and back, right and up k
 
 - 72 engine tests pass, five of them new for this. Not flown, and not yet tried with the cameras: the side camera
   rarely sees the LED, so this waits for a marker it can see.
+
+## 2026-11-19: LED first, then the drone (logic only)
+
+Plan for tracking while the LED is out: the webcams look for the LED, and when it is out, for the drone itself, in a
+dim room. The DSLR then makes the photo with lighten stacking (many short exposures, keeping the brightest value of
+each pixel), so the dim room stays almost black in the final shot. To make that switch smooth, `PositionFusion`
+learns where the LED sits on the drone while the camera sees both, and adds that offset to the drone's centre when the
+LED is out. It only trusts the drone after 15 frames of seeing both, ignores moving things far from where the drone
+was, and never learns from a candidate far from the LED.
+
+- 7 tests, no camera involved yet. The drone detector it needs comes next.
