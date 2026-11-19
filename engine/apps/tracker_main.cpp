@@ -4,7 +4,8 @@
 //                          [--side-threshold 0-255] [--side-exposure VALUE] [--frames N]
 //                          [--save FILE] [--log FILE] [--no-window] [--bridge IP --on-site]
 //                          [--esp IP]
-// Camera reset: lpd_tracker --camera-settings NAME   (the driver's own settings window, to
+// Camera reset: lpd_tracker --reset-cameras   (every camera back to its factory settings)
+//              lpd_tracker --camera-settings NAME   (the driver's own settings window, to
 //                          switch auto exposure back on by hand)
 // Delay test:  lpd_tracker --latency --esp IP   (time from "LED on" to "camera sees it")
 //
@@ -82,6 +83,7 @@ const char* const kSideWindowName = "Side camera";
 struct Options {
     std::string front = "UGREEN";  // part of the front camera's name
     std::string camera_settings;   // --camera-settings NAME: only show that camera's settings
+    bool reset_cameras = false;    // --reset-cameras: put every camera back to factory settings
     std::string side;              // part of the side camera's name; empty: front camera only
     int width = 1280;
     int height = 720;
@@ -109,10 +111,13 @@ std::optional<Options> parse(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         const char* value = i + 1 < argc ? argv[i + 1] : nullptr;
-        const auto needs_value = arg != "--no-window" && arg != "--latency" && arg != "--on-site";
+        const auto needs_value = arg != "--no-window" && arg != "--latency" && arg != "--on-site" &&
+                                 arg != "--reset-cameras";
         if (needs_value && value == nullptr) return std::nullopt;
         if (arg == "--front")
             options.front = value;
+        else if (arg == "--reset-cameras")
+            options.reset_cameras = true;
         else if (arg == "--camera-settings")
             options.camera_settings = value;
         else if (arg == "--side")
@@ -185,11 +190,15 @@ std::optional<double> open_camera(cv::VideoCapture& camera, int index, cv::Size 
 }
 
 // The camera driver keeps settings after the program ends, so without this the webcam stays
-// dark in every other app. First the exposure it had before, then auto: some drivers (the FHD
-// Camera) ignore the request for auto, and then at least the old brightness is back.
-void restore_camera(cv::VideoCapture& camera, double exposure_before) {
+// dark in every other app. First the exposure it had before and OpenCV's request for auto, then
+// the reset to factory settings through Windows, which every camera listens to.
+void restore_camera(cv::VideoCapture& camera, double exposure_before, int index) {
     camera.set(cv::CAP_PROP_EXPOSURE, exposure_before);
     camera.set(cv::CAP_PROP_AUTO_EXPOSURE, kAutoExposure);
+    // And the sure way, straight through Windows: every setting back to its factory value, on auto
+    // where it can be. The FHD Camera only listens to this one.
+    camera.release();
+    lpd::reset_camera_to_defaults(index);
 }
 
 // --camera-settings NAME: shows that camera with its driver's own settings window, to switch
@@ -732,6 +741,16 @@ int main(int argc, char** argv) {
     std::cout << "Cameras:";
     for (std::size_t i = 0; i < names.size(); ++i) std::cout << "  " << i << " " << names[i];
     std::cout << "\n";
+    if (options->reset_cameras) {
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            const auto reset = lpd::reset_camera_to_defaults(static_cast<int>(i));
+            if (reset)
+                std::cout << names[i] << ": " << *reset << " settings back to factory values\n";
+            else
+                std::cout << names[i] << ": could not be reached (in use by another program?)\n";
+        }
+        return 0;
+    }
     const auto front_index = lpd::find_camera(names, options->front);
     if (!front_index) {
         std::cerr << "No single camera has \"" << options->front << "\" in its name.\n";
@@ -773,14 +792,14 @@ int main(int argc, char** argv) {
                         options->side_exposure.value_or(options->exposure), *options, "Side");
         if (!side_exposure_before) {
             std::cerr << "Could not open the side camera.\n";
-            restore_camera(camera, *front_exposure_before);
+            restore_camera(camera, *front_exposure_before, *front_index);
             return 1;
         }
     }
     const int result = options->latency
                            ? run_latency(camera, *options)
                            : run_live(camera, side_index ? &side_camera : nullptr, *options);
-    restore_camera(camera, *front_exposure_before);
-    if (side_exposure_before) restore_camera(side_camera, *side_exposure_before);
+    restore_camera(camera, *front_exposure_before, *front_index);
+    if (side_exposure_before) restore_camera(side_camera, *side_exposure_before, *side_index);
     return result;
 }
