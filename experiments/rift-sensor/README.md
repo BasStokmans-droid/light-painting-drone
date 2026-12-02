@@ -169,6 +169,15 @@ sensor from different distances (full output: `pictures/2026-11-19-remote-test.t
   100 ohm resistor. UDP `ir on`, `ir off` and `ir beacon`; beacon is the default: on for 200 ms, off for 50 ms.
   **Not compiled or tried yet:** no Arduino tools on this PC were found; it is uploaded the same way as before.
 
+### 2026-11-30: the ping-pong ball test, and GPIO 2
+
+- The TV remote held behind a ping-pong ball: the whole ball glows, also when the remote points away from the sensor.
+  The red circle in the live view did not stay on it: the ball spreads the light, so no single pixel reaches 200
+  any more. The diffuser works; the viewer's "one bright pixel" rule doesn't fit a glowing ball. Next: look for
+  round patches above a lower threshold instead.
+- The infrared LED is wired to GPIO 2, not 4; the firmware follows. GPIO 2 is one of the ESP32-C3's start-up
+  (strapping) pins. If the ESP won't start or won't take an upload with the LED attached, move it back to GPIO 4.
+
 ### The marker, to build
 
 - The infrared LED from a TV remote (most likely 940 nm). Long leg is plus.
