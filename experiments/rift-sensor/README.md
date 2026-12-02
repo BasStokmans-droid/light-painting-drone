@@ -214,7 +214,24 @@ sensor from different distances (full output: `pictures/2026-11-19-remote-test.t
   10 checks pass.
 - Recording: the C key in the live view saves the raw sensor pictures (`*.rec`, not in git); `rift_replay` plays
   them through the same tracker and prints what it did with every picture. So the next loss on the real sensor
-  can be looked at picture by picture instead of guessed. Not tried with a real recording yet.
+  can be looked at picture by picture instead of guessed.
+
+### 2026-12-02, evening: one sensor froze, it was the USB ports
+
+- With both sensors in the live view, one picture stayed frozen. A 20 s recording (`--record`) showed it: sensor
+  QQ 808 pictures, sensor EE 2. Played back, QQ's recording went well (552 pictures seen, confirmed; once a spot
+  was rejected).
+- First guess, a stream that stops after USB errors: the code did not send a transfer out again after an error.
+  Fixed (it now does, and starts the frame over), but it was not the cause: still 2 pictures.
+- Measured once a second per sensor: the frozen one kept receiving about 50 pictures a second, **every one
+  incomplete**, with no USB errors. Whichever sensor started first broke, the other worked; each alone was fine.
+  Fewer transfers (8, 4) didn't help.
+- Cause: both sensors were on the same USB controller (the PC has two). Each sends about 60 MB/s on a fixed
+  schedule; the second one took the first one's room. One sensor moved back to a port on the other controller:
+  EE 46 and QQ 45 complete pictures a second, both at once.
+- Lesson: the two sensors must be on different USB controllers. The live view now shows USB errors per sensor and
+  prints pictures, incomplete pictures and errors once a second; `--quit N` closes it by itself (force-closing it
+  left both sensors refusing to start for a moment).
 
 ### The marker, to build
 

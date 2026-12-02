@@ -2,6 +2,8 @@
 //
 //   rift_view                  all sensors that are plugged in
 //   rift_view SERIAL [SERIAL]  only these (see rift_probe for the serial numbers)
+//   rift_view --record N       also record the first N seconds (at most 20), as the C key does
+//   rift_view --quit N         close by itself after N seconds (for tests)
 //
 // Keys: Space cycles the boost (x1, x4, x16), so the dark infrared picture becomes visible;
 // R switches between the picture and the rhythm map (how strongly each spot flickers at 4 per
@@ -61,6 +63,7 @@ struct Viewer {
     bool show_rhythm = false;
     bool recording_wanted = false;  // switched by the C key
     double recording_started_s = 0.0;
+    double recording_limit_s = kMaxRecordingS;
     bool running = true;
     BITMAPINFO* bitmap_info = nullptr;
 };
@@ -131,10 +134,11 @@ void paint(HWND window, Viewer& viewer) {
             DeleteObject(pen);
         }
         char text[160];
-        std::snprintf(text, sizeof text, "%s   %.0f fps   brightest %d at (%d, %d)   boost x%d",
-                      viewer.streams[i]->serial().c_str(), panel.fps, panel.brightest,
-                      panel.brightest_x, panel.brightest_y,
-                      kBoosts[static_cast<std::size_t>(viewer.boost_index)]);
+        std::snprintf(text, sizeof text,
+                      "%s   %.0f fps   %d USB errors   brightest %d at (%d, %d)   boost x%d",
+                      viewer.streams[i]->serial().c_str(), panel.fps,
+                      viewer.streams[i]->transfer_errors(), panel.brightest, panel.brightest_x,
+                      panel.brightest_y, kBoosts[static_cast<std::size_t>(viewer.boost_index)]);
         SetTextColor(dc, RGB(0, 220, 255));
         TextOutA(dc, left + 8, 8, text, static_cast<int>(std::strlen(text)));
         const char* map_note = viewer.show_rhythm ? "   [rhythm map of the last search]" : "";
@@ -189,7 +193,19 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::vector<std::string> serials;
-    for (int i = 1; i < argc; ++i) serials.emplace_back(argv[i]);
+    double record_s = 0.0;  // --record N: record N seconds straight away, without the C key
+    double quit_s = 0.0;    // --quit N: close by itself after N seconds (for tests)
+    int transfers = 16;     // --transfers N: USB transfers in flight per sensor
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--record" && i + 1 < argc)
+            record_s = std::min(kMaxRecordingS, std::stod(argv[++i]));
+        else if (std::string(argv[i]) == "--quit" && i + 1 < argc)
+            quit_s = std::stod(argv[++i]);
+        else if (std::string(argv[i]) == "--transfers" && i + 1 < argc)
+            transfers = std::stoi(argv[++i]);
+        else
+            serials.emplace_back(argv[i]);
+    }
     if (serials.empty()) serials = rift::list_serials(usb);
     if (serials.empty()) {
         std::fprintf(stderr, "No Rift sensors found (is libusbK installed on them?).\n");
@@ -200,10 +216,14 @@ int main(int argc, char** argv) {
     int result = 0;
     {
         Viewer viewer;
+        if (record_s > 0.0) {
+            viewer.recording_wanted = true;
+            viewer.recording_limit_s = record_s;
+        }
         for (const std::string& serial : serials) {
             auto stream = std::make_unique<rift::SensorStream>();
             // 16 transfers in flight: room for the tracker's work between collecting packets.
-            if (!stream->start(usb, serial, 16)) {
+            if (!stream->start(usb, serial, transfers)) {
                 std::fprintf(stderr, "Rift sensor %s: %s.\n", serial.c_str(),
                              stream->error().c_str());
                 continue;
@@ -259,9 +279,10 @@ int main(int argc, char** argv) {
 
                 const auto now = std::chrono::steady_clock::now();
                 const double now_s = std::chrono::duration<double>(now - started).count();
+                if (quit_s > 0.0 && now_s > quit_s) viewer.running = false;
                 // Recording: start or stop when C was pressed, and stop by itself after 20 s.
                 if (viewer.recording_wanted &&
-                    now_s - viewer.recording_started_s > kMaxRecordingS &&
+                    now_s - viewer.recording_started_s > viewer.recording_limit_s &&
                     viewer.panels.front().recording != nullptr)
                     viewer.recording_wanted = false;
                 for (std::size_t i = 0; i < viewer.panels.size(); ++i) {
@@ -301,7 +322,14 @@ int main(int argc, char** argv) {
                         const int frames = viewer.streams[i]->complete_frames();
                         panel.fps = (frames - panel.frames_at_last_count) / since_count;
                         panel.frames_at_last_count = frames;
+                        const rift::SensorStream& s = *viewer.streams[i];
+                        std::printf(
+                            "%5.1f s  %s: %.0f fps, %d frames, %d short, %d USB errors, "
+                            "%d transfers running\n",
+                            now_s, s.serial().c_str(), panel.fps, frames, s.short_frames(),
+                            s.transfer_errors(), s.transfers_running());
                     }
+                    std::fflush(stdout);
                     last_count = now;
                 }
                 if (now - last_draw >= std::chrono::milliseconds(33)) {  // about 30 a second

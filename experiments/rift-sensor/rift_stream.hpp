@@ -39,6 +39,7 @@ class SensorStream {
     int complete_frames() const { return complete_; }
     int short_frames() const { return short_; }
     int transfer_errors() const { return transfer_errors_; }
+    int transfers_running() const { return active_; }
 
   private:
     static void LIBUSB_CALL on_transfer(libusb_transfer* transfer);

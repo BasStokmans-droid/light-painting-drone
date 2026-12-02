@@ -120,18 +120,29 @@ void SensorStream::stop() {
 
 void LIBUSB_CALL SensorStream::on_transfer(libusb_transfer* transfer) {
     auto* self = static_cast<SensorStream*>(transfer->user_data);
-    if (transfer->status != LIBUSB_TRANSFER_COMPLETED) {
-        if (transfer->status != LIBUSB_TRANSFER_CANCELLED) ++self->transfer_errors_;
+    // Stopping, or the sensor was unplugged: this transfer is done for good.
+    if (self->stopping_ || transfer->status == LIBUSB_TRANSFER_CANCELLED ||
+        transfer->status == LIBUSB_TRANSFER_NO_DEVICE) {
         --self->active_;
         return;
     }
-    for (int i = 0; i < transfer->num_iso_packets; ++i) {
-        const auto& packet = transfer->iso_packet_desc[i];
-        if (packet.status != LIBUSB_TRANSFER_COMPLETED) continue;
-        self->take_packet(libusb_get_iso_packet_buffer_simple(transfer, static_cast<unsigned>(i)),
-                          static_cast<int>(packet.actual_length));
+    if (transfer->status == LIBUSB_TRANSFER_COMPLETED) {
+        for (int i = 0; i < transfer->num_iso_packets; ++i) {
+            const auto& packet = transfer->iso_packet_desc[i];
+            if (packet.status != LIBUSB_TRANSFER_COMPLETED) continue;
+            self->take_packet(
+                libusb_get_iso_packet_buffer_simple(transfer, static_cast<unsigned>(i)),
+                static_cast<int>(packet.actual_length));
+        }
+    } else {
+        // An error, for example when the computer collected the packets too late. The frame being
+        // put together is missing a piece now: start over with the next one. And send the
+        // transfer out again: without that, a few errors in a row stop the whole stream (the
+        // picture freezes).
+        ++self->transfer_errors_;
+        self->filled_ = 0;
     }
-    if (self->stopping_ || libusb_submit_transfer(transfer) != 0) --self->active_;
+    if (libusb_submit_transfer(transfer) != 0) --self->active_;
 }
 
 // Puts the packets back together into frames. Each packet starts with a 12-byte UVC header; its
