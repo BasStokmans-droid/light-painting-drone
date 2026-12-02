@@ -5,8 +5,10 @@
 //
 // Keys: Space cycles the boost (x1, x4, x16), so the dark infrared picture becomes visible;
 // R switches between the picture and the rhythm map (how strongly each spot flickers at 4 per
-// second, as the marker does); Esc closes. A green circle marks the marker, found by its blink
-// rhythm (see beacon_finder.hpp). A red circle marks the brightest spot when it is at least 200.
+// second, as the marker does); Esc closes. The marker is found by its blink rhythm and then
+// followed picture by picture (see marker_tracker.hpp): a green circle where it is seen, a yellow
+// dotted one where it should be during its dark moments. A red circle marks the brightest spot
+// when it is at least 200.
 // Drawn with plain Windows GDI, so the experiment needs nothing but libusb.
 
 #define WIN32_LEAN_AND_MEAN
@@ -23,7 +25,7 @@
 #include <string>
 #include <vector>
 
-#include "beacon_finder.hpp"
+#include "marker_tracker.hpp"
 #include "rift_stream.hpp"
 #include "rift_usb.hpp"
 
@@ -42,9 +44,8 @@ struct Panel {
     int brightest_y = 0;
     double fps = 0.0;
     int frames_at_last_count = 0;
-    rift::BeaconFinder finder;
-    int frames_given = 0;  // how many of the stream's pictures the finder has had
-    rift::BeaconSpot marker;
+    rift::MarkerTracker tracker;
+    int frames_given = 0;  // how many of the stream's pictures the tracker has had
 };
 
 struct Viewer {
@@ -58,7 +59,7 @@ struct Viewer {
 
 // The picture with the boost applied (or the rhythm map), and where its brightest spot is.
 void prepare(const std::vector<unsigned char>& frame, int boost, bool show_rhythm, Panel& panel) {
-    const std::vector<float>& rhythm = panel.finder.strength_map();
+    const std::vector<float>& rhythm = panel.tracker.finder().strength_map();
     using Finder = rift::BeaconFinder;
     panel.brightest = 0;
     for (int i = 0; i < rift::kFrameSize; ++i) {
@@ -69,7 +70,8 @@ void prepare(const std::vector<unsigned char>& frame, int boost, bool show_rhyth
             panel.brightest_y = i / rift::kWidth;
         }
         if (show_rhythm) {
-            // Every block as bright as its swing at 4 per second: at boost x4, a swing of 10 is white.
+            // Every block as bright as its swing at 4 per second: at boost x4, a swing of 10 is
+            // white.
             const int block = (i / rift::kWidth / Finder::kBlock) * Finder::kColumns +
                               (i % rift::kWidth) / Finder::kBlock;
             const float swing = rhythm[static_cast<std::size_t>(block)];
@@ -103,12 +105,17 @@ void paint(HWND window, Viewer& viewer) {
             SelectObject(dc, old_pen);
             DeleteObject(pen);
         }
-        if (panel.marker.found) {  // the marker, found by its rhythm
-            HPEN pen = CreatePen(PS_SOLID, 3, RGB(40, 255, 80));
+        const rift::MarkerState& marker = panel.tracker.state();
+        if (marker.status != rift::MarkerStatus::searching) {
+            // Green, solid: seen in this picture. Yellow, dotted: a dark moment, where it should
+            // be.
+            const bool seen = marker.status == rift::MarkerStatus::seen;
+            HPEN pen = seen ? CreatePen(PS_SOLID, 3, RGB(40, 255, 80))
+                            : CreatePen(PS_DOT, 1, RGB(255, 200, 0));
             HGDIOBJ old_pen = SelectObject(dc, pen);
             HGDIOBJ old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-            const int x = left + static_cast<int>(panel.marker.x / 2);
-            const int y = static_cast<int>(panel.marker.y / 2);
+            const int x = left + static_cast<int>(marker.x / 2);
+            const int y = static_cast<int>(marker.y / 2);
             Ellipse(dc, x - 22, y - 22, x + 22, y + 22);
             SelectObject(dc, old_brush);
             SelectObject(dc, old_pen);
@@ -121,14 +128,18 @@ void paint(HWND window, Viewer& viewer) {
                       kBoosts[static_cast<std::size_t>(viewer.boost_index)]);
         SetTextColor(dc, RGB(0, 220, 255));
         TextOutA(dc, left + 8, 8, text, static_cast<int>(std::strlen(text)));
-        if (panel.marker.found) {
-            std::snprintf(text, sizeof text, "marker at (%.0f, %.0f)   swing %.1f   ratio %.1f%s",
-                          panel.marker.x, panel.marker.y, panel.marker.strength, panel.marker.ratio,
-                          viewer.show_rhythm ? "   [rhythm map]" : "");
+        const char* map_note = viewer.show_rhythm ? "   [rhythm map of the last search]" : "";
+        if (marker.status != rift::MarkerStatus::searching) {
+            std::snprintf(text, sizeof text,
+                          "marker at (%.0f, %.0f)   contrast %.0f   followed for %.1f s   lost %d "
+                          "times%s",
+                          marker.x, marker.y, marker.contrast, marker.locked_s, marker.losses,
+                          map_note);
             SetTextColor(dc, RGB(40, 255, 80));
         } else {
-            std::snprintf(text, sizeof text, "marker: not found%s",
-                          viewer.show_rhythm ? "   [rhythm map]" : "");
+            std::snprintf(text, sizeof text,
+                          "marker: searching (hold it still for 1.5 s)   lost %d times%s",
+                          marker.losses, map_note);
             SetTextColor(dc, RGB(255, 200, 0));
         }
         TextOutA(dc, left + 8, 28, text, static_cast<int>(std::strlen(text)));
@@ -179,7 +190,7 @@ int main(int argc, char** argv) {
         Viewer viewer;
         for (const std::string& serial : serials) {
             auto stream = std::make_unique<rift::SensorStream>();
-            // 16 transfers in flight: room for the finder's work between collecting packets.
+            // 16 transfers in flight: room for the tracker's work between collecting packets.
             if (!stream->start(usb, serial, 16)) {
                 std::fprintf(stderr, "Rift sensor %s: %s.\n", serial.c_str(),
                              stream->error().c_str());
@@ -225,7 +236,6 @@ int main(int argc, char** argv) {
             const auto started = std::chrono::steady_clock::now();
             auto last_draw = started;
             auto last_count = started;
-            auto last_search = started;
             while (viewer.running) {
                 MSG message;
                 while (PeekMessageA(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -236,18 +246,14 @@ int main(int argc, char** argv) {
                 libusb_handle_events_timeout(usb, &wait);
 
                 const auto now = std::chrono::steady_clock::now();
-                // Every new picture goes to the finder, with the time it arrived.
+                // Every new picture goes to the tracker, with the time it arrived.
                 const double now_s = std::chrono::duration<double>(now - started).count();
                 for (std::size_t i = 0; i < viewer.panels.size(); ++i) {
                     Panel& panel = viewer.panels[i];
                     const int frames = viewer.streams[i]->complete_frames();
                     if (frames == panel.frames_given) continue;
-                    panel.finder.add_frame(viewer.streams[i]->latest_frame(), now_s);
+                    panel.tracker.add_frame(viewer.streams[i]->latest_frame(), now_s);
                     panel.frames_given = frames;
-                }
-                if (now - last_search >= std::chrono::milliseconds(100)) {  // 10 searches a second
-                    for (Panel& panel : viewer.panels) panel.marker = panel.finder.find();
-                    last_search = now;
                 }
                 const double since_count = std::chrono::duration<double>(now - last_count).count();
                 if (since_count >= 1.0) {

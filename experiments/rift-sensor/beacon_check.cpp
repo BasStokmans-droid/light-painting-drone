@@ -6,11 +6,13 @@
 // the dim marker and ignore the bright bulb and the hand; without a marker it must find nothing.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <vector>
 
 #include "beacon_finder.hpp"
+#include "marker_tracker.hpp"
 
 namespace {
 
@@ -78,9 +80,88 @@ bool run(const Case& c) {
     return ok;
 }
 
+bool g_debug = false;  // any argument: print the first follow case picture by picture
+
+struct FollowCase {
+    const char* name;
+    int marker_brightness;  // 0: no marker
+    double marker_radius;
+    bool bulb_on_path;   // a bright bulb 60 px from the marker's path
+    bool hand_crossing;  // a non-blinking spot crossing the marker's path
+};
+
+// 8 seconds: the marker stands still for 2 s (to be found), speeds up for 1 s, then flies circles
+// of 250 px radius, one every 2 seconds (about 800 px/s, 22 px per picture). True if, once found,
+// it was never lost.
+bool follow(const FollowCase& c) {
+    constexpr double kCentreX = 640.0;
+    constexpr double kCentreY = 480.0;
+    constexpr double kCircle = 250.0;
+    constexpr double kPi = 3.14159265358979;
+    rift::MarkerTracker tracker;
+    Noise noise;
+    std::vector<unsigned char> frame(rift::kFrameSize);
+    double found_at = -1.0;
+    int seen = 0;
+    int dark = 0;
+    double worst_seen = 0.0;
+    double worst_dark = 0.0;
+    double slowest_frame_ms = 0.0;
+    for (int i = 0; i < 8 * 36; ++i) {
+        const double t = i / 36.0 + noise.next(3) / 1000.0;
+        // Turning speed: 0, then rising evenly to half a circle per second over 1 s, then steady.
+        const double angle = t < 2.0   ? 0.0
+                             : t < 3.0 ? 0.5 * kPi * (t - 2.0) * (t - 2.0)
+                                       : 0.5 * kPi + kPi * (t - 3.0);
+        const double mx = kCentreX + kCircle * std::cos(angle);
+        const double my = kCentreY + kCircle * std::sin(angle);
+        for (auto& p : frame) p = static_cast<unsigned char>(17 + noise.next(2));
+        add_disc(frame, 150.0, 150.0, 25.0, 230);  // a bulb far away
+        if (c.bulb_on_path) add_disc(frame, kCentreX, kCentreY + kCircle + 60.0, 25.0, 230);
+        if (c.hand_crossing) add_disc(frame, kCentreX + kCircle, 100.0 + 150.0 * t, 30.0, 40);
+        if (c.marker_brightness > 0 && std::fmod(t + 10.0, 0.25) >= 0.05)
+            add_disc(frame, mx, my, c.marker_radius, c.marker_brightness);
+
+        const auto before = std::chrono::steady_clock::now();
+        tracker.add_frame(frame, t);
+        const double ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before)
+                .count();
+        slowest_frame_ms = std::max(slowest_frame_ms, ms);
+
+        const rift::MarkerState& s = tracker.state();
+        if (g_debug && c.hand_crossing && c.marker_brightness > 0 && t > 0.9 && t < 3.2)
+            std::printf("t %.3f on %d true (%.0f,%.0f) st %d at (%.0f,%.0f) c %.0f\n", t,
+                        static_cast<int>(std::fmod(t + 10.0, 0.25) >= 0.05), mx, my,
+                        static_cast<int>(s.status), s.x, s.y, s.contrast);
+        if (s.status == rift::MarkerStatus::searching) continue;
+        if (found_at < 0.0) found_at = t;
+        const double miss = std::hypot(s.x - mx, s.y - my);
+        if (s.status == rift::MarkerStatus::seen) {
+            ++seen;
+            worst_seen = std::max(worst_seen, miss);
+        } else {
+            ++dark;
+            worst_dark = std::max(worst_dark, miss);
+        }
+    }
+    const int losses = tracker.state().losses;
+    const bool ok = c.marker_brightness == 0
+                        ? found_at < 0.0
+                        : found_at >= 0.0 && found_at < 2.0 && losses == 0 && worst_seen <= 6.0;
+    std::printf(
+        "%-38s %s: found at %.2f s, lost %d times, %d seen (off by %.1f px at most), %d dark "
+        "(prediction off by %.1f px at most), slowest picture %.1f ms\n",
+        c.name, ok ? "OK  " : "FAIL", found_at, losses, seen, worst_seen, dark, worst_dark,
+        slowest_frame_ms);
+    return ok;
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char**) {
+    g_debug = argc > 1;
+    std::printf("Finding a marker that stands still:\n");
     const Case cases[] = {
         {"marker +30, radius 8 px", 30, 8.0},
         {"dim marker +8, radius 6 px", 8, 6.0},
@@ -89,5 +170,15 @@ int main() {
     };
     bool all = true;
     for (const Case& c : cases) all = run(c) && all;
+
+    std::printf("\nFollowing a moving marker (still for 2 s, speeding up for 1 s, then circles at about 800 px/s):\n");
+    const FollowCase follow_cases[] = {
+        {"marker +30, radius 8 px", 30, 8.0, false, false},
+        {"dim, far marker +10, radius 3 px", 10, 3.0, false, false},
+        {"bright bulb next to the path", 30, 8.0, true, false},
+        {"a non-blinking spot crossing the path", 30, 8.0, false, true},
+        {"no marker (must follow nothing)", 0, 0.0, true, true},
+    };
+    for (const FollowCase& c : follow_cases) all = follow(c) && all;
     return all ? 0 : 1;
 }

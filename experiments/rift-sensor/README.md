@@ -178,6 +178,26 @@ sensor from different distances (full output: `pictures/2026-11-19-remote-test.t
 - The infrared LED is wired to GPIO 2, not 4; the firmware follows. GPIO 2 is one of the ESP32-C3's start-up
   (strapping) pins. If the ESP won't start or won't take an upload with the LED attached, move it back to GPIO 4.
 
+### 2026-12-02: the marker on the ESP, found by its rhythm, then followed
+
+- The firmware is on the ESP (uploaded with the Arduino IDE); the ball glows in the live view on the sensor.
+- `beacon_finder`: cuts each picture into 8 x 8 blocks and measures, over the last 1.5 s, how strongly each block
+  swings at 4 Hz (the blink) against 2 and 6 Hz (movement, noise). A first version with a 1 s window missed the
+  marker in some searches: the blink's strong overtones at 8 and 12 Hz leaked into the 6 Hz check. 1.5 s fixed it.
+- **On the sensor:** the finder found the ball while it was held still, and lost it as soon as it moved. That is
+  how it is built: it needs the spot to stay in the same blocks for 1.5 s.
+- `marker_tracker`: once found, it follows the marker picture by picture, as the Oculus does: predict where it
+  will be (last position plus speed), look only in a circle around that, take the bright spot nearest to the
+  prediction. It knows when the next blink is due (every 250 ms) and doesn't look during it, so another bright
+  spot can't take over then. It drops a spot that is unseen for over 0.25 s, or that never goes dark for 0.75 s
+  (a lamp).
+- `beacon_check` tries all of this on made-up pictures (bright bulb, moving non-blinking spot, dim and far
+  markers, circles at about 800 px/s). Two failures on the way, both fixed: the search circle didn't grow when the
+  marker started moving during a blink, and the follower jumped to another spot during a blink. One change to the
+  test itself, said here so it's clear: the made-up marker first went from standing still to 800 px/s in no time,
+  exactly during a blink. No drone can do that; it now speeds up over 1 s. All cases pass.
+- **Not tried on the sensor yet:** the follower.
+
 ### The marker, to build
 
 - The infrared LED from a TV remote (most likely 940 nm). Long leg is plus.

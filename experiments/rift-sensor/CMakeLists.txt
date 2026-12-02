@@ -27,8 +27,8 @@ add_library(rift_stream STATIC rift_stream.cpp)
 target_link_libraries(rift_stream PUBLIC libusb)
 target_include_directories(rift_stream PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-# Finds the infrared marker by its blink rhythm (pure maths, no USB).
-add_library(beacon_finder STATIC beacon_finder.cpp)
+# Finds the infrared marker by its blink rhythm and follows it (pure maths, no USB).
+add_library(beacon_finder STATIC beacon_finder.cpp marker_tracker.cpp)
 target_include_directories(beacon_finder PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 # beacon_check: tries the finder on made-up pictures, no sensor needed.
