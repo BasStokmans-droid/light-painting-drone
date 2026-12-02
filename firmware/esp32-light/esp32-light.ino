@@ -6,7 +6,7 @@
 //
 // Copy secrets.h.example to secrets.h and fill in your WiFi name and password.
 // Wiring: GPIO 10 -> 300-330 ohm -> strip DIN; ESP GND and strip GND connected together.
-//         GPIO 4 -> 100 ohm -> infrared LED long leg (+); short leg (-) -> GND.
+//         GPIO 2 -> 100 ohm -> infrared LED long leg (+); short leg (-) -> GND.
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -19,7 +19,7 @@
 #define DATA_PIN   10
 #define NUM_PIXELS 8
 #define UDP_PORT   4210
-#define IR_PIN     4
+#define IR_PIN     2
 
 // The infrared marker. Beacon: on for 200 ms, off for 50 ms, over and over. Almost always visible,
 // but with a rhythm nothing else in the room has.

@@ -165,14 +165,14 @@ sensor from different distances (full output: `pictures/2026-11-19-remote-test.t
   2. What was already bright in the empty room doesn't count (as for the webcams).
   3. A short exposure (the Rift uses about 1 ms): then only a light pointing straight at the sensor stays bright.
   4. Room light from LED lamps, which give off almost no infrared, and curtains against the sun.
-- Firmware for the marker (`firmware/esp32-light`, on this experiment branch): an infrared LED on GPIO 4 through a
+- Firmware for the marker (`firmware/esp32-light`, on this experiment branch): an infrared LED on GPIO 2 through a
   100 ohm resistor. UDP `ir on`, `ir off` and `ir beacon`; beacon is the default: on for 200 ms, off for 50 ms.
   **Not compiled or tried yet:** no Arduino tools on this PC were found; it is uploaded the same way as before.
 
 ### The marker, to build
 
 - The infrared LED from a TV remote (most likely 940 nm). Long leg is plus.
-- GPIO 4 -> 100 ohm resistor -> LED long leg; LED short leg -> GND. At 3.3 V that is about (3.3 - 1.3) / 100 = 20 mA,
+- GPIO 2 -> 100 ohm resistor -> LED long leg; LED short leg -> GND. At 3.3 V that is about (3.3 - 1.3) / 100 = 20 mA,
   within what an ESP32-C3 pin can drive.
 - Inside a ping-pong ball as a diffuser, so it shines in every direction and shows as one round, even spot. A ball
   weighs about 2.7 g.
