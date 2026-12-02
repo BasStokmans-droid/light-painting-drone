@@ -27,16 +27,24 @@ add_library(rift_stream STATIC rift_stream.cpp)
 target_link_libraries(rift_stream PUBLIC libusb)
 target_include_directories(rift_stream PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
+# Finds the infrared marker by its blink rhythm (pure maths, no USB).
+add_library(beacon_finder STATIC beacon_finder.cpp)
+target_include_directories(beacon_finder PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+# beacon_check: tries the finder on made-up pictures, no sensor needed.
+add_executable(beacon_check beacon_check.cpp)
+target_link_libraries(beacon_check PRIVATE beacon_finder)
+
 # rift_capture: streams for a while and saves a few frames.
 add_executable(rift_capture rift_capture.cpp)
 target_link_libraries(rift_capture PRIVATE rift_stream)
 
 # rift_view: a live window with every sensor's picture side by side.
 add_executable(rift_view rift_view.cpp)
-target_link_libraries(rift_view PRIVATE rift_stream)
+target_link_libraries(rift_view PRIVATE rift_stream beacon_finder)
 
 if(MSVC)
-    foreach(target rift_stream rift_capture rift_view)
+    foreach(target rift_stream beacon_finder beacon_check rift_capture rift_view)
         target_compile_options(${target} PRIVATE /W4 /WX /permissive- /utf-8)
     endforeach()
 endif()

@@ -11,11 +11,9 @@
 #include <string>
 #include <vector>
 
-namespace rift {
+#include "rift_frame.hpp"
 
-constexpr int kWidth = 1280;
-constexpr int kHeight = 960;
-constexpr int kFrameSize = kWidth * kHeight;  // 8-bit grey, one byte per pixel
+namespace rift {
 
 class SensorStream {
   public:
