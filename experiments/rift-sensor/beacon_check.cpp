@@ -146,14 +146,60 @@ bool follow(const FollowCase& c) {
         }
     }
     const int losses = tracker.state().losses;
-    const bool ok = c.marker_brightness == 0
-                        ? found_at < 0.0
-                        : found_at >= 0.0 && found_at < 2.0 && losses == 0 && worst_seen <= 6.0;
+    const bool confirmed = tracker.state().confirmed;
+    const bool ok = c.marker_brightness == 0 ? found_at < 0.0
+                                             : found_at >= 0.0 && found_at < 2.0 && losses == 0 &&
+                                                   confirmed && worst_seen <= 6.0;
     std::printf(
-        "%-38s %s: found at %.2f s, lost %d times, %d seen (off by %.1f px at most), %d dark "
-        "(prediction off by %.1f px at most), slowest picture %.1f ms\n",
-        c.name, ok ? "OK  " : "FAIL", found_at, losses, seen, worst_seen, dark, worst_dark,
-        slowest_frame_ms);
+        "%-38s %s: found at %.2f s, lost %d times, %sconfirmed, %d seen (off by %.1f px at most), "
+        "%d dark (prediction off by %.1f px at most), slowest picture %.1f ms\n",
+        c.name, ok ? "OK  " : "FAIL", found_at, losses, confirmed ? "" : "not ", seen, worst_seen,
+        dark, worst_dark, slowest_frame_ms);
+    return ok;
+}
+
+// The trap: the marker is followed, then hidden for half a second while a steady lamp (as bright
+// as the marker) sits 30 px away. The follower may grab the lamp then; it must let go of it
+// within about a second, because the lamp never blinks, and end up back on the marker.
+bool lamp_trap() {
+    constexpr double kMarkerX = 640.0;
+    constexpr double kMarkerY = 480.0;
+    constexpr double kLampX = 670.0;
+    rift::MarkerTracker tracker;
+    Noise noise;
+    std::vector<unsigned char> frame(rift::kFrameSize);
+    double on_lamp_since = -1.0;
+    double longest_on_lamp = 0.0;
+    for (int i = 0; i < 10 * 36; ++i) {
+        const double t = i / 36.0 + noise.next(3) / 1000.0;
+        for (auto& p : frame) p = static_cast<unsigned char>(17 + noise.next(2));
+        add_disc(frame, kLampX, kMarkerY, 8.0, 30);  // the lamp, always on
+        const bool hidden = t >= 2.5 && t < 3.0;
+        if (!hidden && std::fmod(t + 10.0, 0.25) >= 0.05)
+            add_disc(frame, kMarkerX, kMarkerY, 8.0, 30);
+        tracker.add_frame(frame, t);
+        const rift::MarkerState& s = tracker.state();
+        if (g_debug)
+            std::printf(
+                "t %.3f marker %d st %d conf %d at (%.0f,%.0f) c %.0f due %d r %.0f look %.0f "
+                "rej %d\n",
+                t, static_cast<int>(!hidden && std::fmod(t + 10.0, 0.25) >= 0.05),
+                static_cast<int>(s.status), static_cast<int>(s.confirmed), s.x, s.y, s.contrast,
+                static_cast<int>(tracker.debug().expected_dark), tracker.debug().radius,
+                tracker.debug().look_contrast, s.rejected);
+        const bool on_lamp = s.status != rift::MarkerStatus::searching &&
+                             std::hypot(s.x - kLampX, s.y - kMarkerY) < 10.0;
+        if (on_lamp && on_lamp_since < 0.0) on_lamp_since = t;
+        if (!on_lamp) on_lamp_since = -1.0;
+        if (on_lamp) longest_on_lamp = std::max(longest_on_lamp, t - on_lamp_since);
+    }
+    const rift::MarkerState& s = tracker.state();
+    const bool back_on_marker = s.status != rift::MarkerStatus::searching && s.confirmed &&
+                                std::hypot(s.x - kMarkerX, s.y - kMarkerY) < 6.0;
+    const bool ok = longest_on_lamp <= 1.2 && back_on_marker;
+    std::printf("%-38s %s: on the lamp for %.2f s at most, %s at the end, %d lamps rejected\n",
+                "hidden marker, steady lamp 30 px away", ok ? "OK  " : "FAIL", longest_on_lamp,
+                back_on_marker ? "back on the marker" : "NOT back on the marker", s.rejected);
     return ok;
 }
 
@@ -171,7 +217,9 @@ int main(int argc, char**) {
     bool all = true;
     for (const Case& c : cases) all = run(c) && all;
 
-    std::printf("\nFollowing a moving marker (still for 2 s, speeding up for 1 s, then circles at about 800 px/s):\n");
+    std::printf(
+        "\nFollowing a moving marker (still for 2 s, speeding up for 1 s, then circles at about "
+        "800 px/s):\n");
     const FollowCase follow_cases[] = {
         {"marker +30, radius 8 px", 30, 8.0, false, false},
         {"dim, far marker +10, radius 3 px", 10, 3.0, false, false},
@@ -180,5 +228,8 @@ int main(int argc, char**) {
         {"no marker (must follow nothing)", 0, 0.0, true, true},
     };
     for (const FollowCase& c : follow_cases) all = follow(c) && all;
+
+    std::printf("\nNot getting stuck on a lamp:\n");
+    all = lamp_trap() && all;
     return all ? 0 : 1;
 }

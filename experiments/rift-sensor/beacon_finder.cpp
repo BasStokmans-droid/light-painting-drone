@@ -22,7 +22,7 @@ void BeaconFinder::add_frame(const std::vector<unsigned char>& frame, double tim
     stored_ = std::min(stored_ + 1, kHistory);
 }
 
-BeaconSpot BeaconFinder::find() {
+BeaconSpot BeaconFinder::find(const std::vector<Point>& skip) {
     BeaconSpot spot;
     if (stored_ == 0) return spot;
 
@@ -95,6 +95,12 @@ BeaconSpot BeaconFinder::find() {
         const double other = std::max(swing(1, b), swing(2, b));
         const double ratio = beacon / (other + 0.1);  // + 0.1: no dividing by almost zero
         if (beacon < kMinStrength || ratio < kMinRatio) continue;
+        const double bx = (b % kColumns + 0.5) * kBlock;
+        const double by = (b / kColumns + 0.5) * kBlock;
+        const bool skipped = std::any_of(skip.begin(), skip.end(), [&](const Point& p) {
+            return std::hypot(p.x - bx, p.y - by) < kSkipRadius;
+        });
+        if (skipped) continue;
         if (best < 0 || beacon > strength_[static_cast<std::size_t>(best)]) {
             best = b;
             best_ratio = ratio;

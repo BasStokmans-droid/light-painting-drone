@@ -95,22 +95,43 @@ bool MarkerTracker::look(const std::vector<unsigned char>& frame, double cx, dou
     return true;
 }
 
+void MarkerTracker::start_following(double x, double y, double time_s) {
+    lock_start_s_ = last_seen_s_ = time_s;
+    seen_x_ = state_.x = x;
+    seen_y_ = state_.y = y;
+    vx_ = vy_ = 0.0;
+    on_contrast_ = 0.0;
+    blink_start_s_ = pending_start_s_ = -1.0;  // its timing is learned again from the next blink
+    in_blink_ = blink_went_dark_ = false;
+    confirmed_blinks_ = missed_blinks_ = 0;
+    state_.confirmed = false;
+    state_.status = MarkerStatus::dark;  // until a picture shows it
+}
+
+void MarkerTracker::drop(double time_s, bool not_blinking) {
+    state_.status = MarkerStatus::searching;
+    state_.confirmed = false;
+    ++state_.losses;
+    if (not_blinking) {  // a lamp: the finder skips this place for a while
+        ++state_.rejected;
+        avoid_.push_back({seen_x_, seen_y_, time_s + kAvoidS});
+    }
+}
+
 void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double time_s) {
     finder_.add_frame(frame, time_s);
+    debug_ = Debug{};
 
     // 1. Find: while not following anything, let the finder search ten times a second.
     if (state_.status == MarkerStatus::searching) {
         if (time_s - last_search_s_ < kSearchEveryS) return;
         last_search_s_ = time_s;
-        const BeaconSpot spot = finder_.find();
+        std::erase_if(avoid_, [&](const Avoid& a) { return a.until_s < time_s; });
+        std::vector<BeaconFinder::Point> skip;
+        for (const Avoid& a : avoid_) skip.push_back({a.x, a.y});
+        const BeaconSpot spot = finder_.find(skip);
         if (!spot.found) return;
-        lock_start_s_ = last_seen_s_ = last_blink_s_ = time_s;
-        seen_x_ = state_.x = spot.x;
-        seen_y_ = state_.y = spot.y;
-        vx_ = vy_ = 0.0;
-        on_contrast_ = 0.0;
-        blink_start_s_ = -1.0;  // its blink timing is learned again from the next blink
-        state_.status = MarkerStatus::dark;  // until this picture shows it
+        start_following(spot.x, spot.y, time_s);
     }
     const bool was_seen = state_.status == MarkerStatus::seen;
 
@@ -123,47 +144,98 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
     const double speed = std::hypot(vx_, vy_);
     const double radius =
         std::min(kMaxRadius, kSearchRadius + (0.5 * speed + kSurpriseSpeed) * unseen_s);
+    debug_.radius = radius;
 
-    // Is this one of its dark moments? It blinks every 250 ms, so after one blink we know when the
-    // next ones come. During them it isn't looked for at all: whatever else is bright in the circle
-    // then gets no chance to be taken for it.
-    // (A little before the expected start too, since the timing is only known to about 15 ms.)
+    // Is one of its blinks due now? (Starting a little early: the timing is known to about 15 ms.)
     const bool expected_dark =
         blink_start_s_ >= 0.0 && std::fmod(time_s - blink_start_s_ + kBlinkEarlyS, kBlinkPeriodS) <
                                      kBlinkDarkS + kBlinkEarlyS;
+    debug_.expected_dark = expected_dark;
 
-    Look found;
-    const bool seen =
-        !expected_dark && look(frame, px, py, radius, found) && found.contrast >= kMinContrast;
-    // Gone dark when it wasn't expected to: a blink started (or it was hidden). It started between
-    // the last picture that showed it and this one: the middle of the two is the best guess.
-    if (!seen && !expected_dark && was_seen) blink_start_s_ = 0.5 * (last_seen_s_ + time_s);
-    if (seen) {
-        const double since = time_s - last_seen_s_;
-        if (since > 0.0 && since < kMaxDarkS) {
-            // Its speed: how far it moved since it was last seen, smoothed a little.
-            vx_ = 0.5 * vx_ + 0.5 * (found.x - seen_x_) / since;
-            vy_ = 0.5 * vy_ + 0.5 * (found.y - seen_y_) / since;
-        }
-        on_contrast_ =
-            on_contrast_ == 0.0 ? found.contrast : 0.9 * on_contrast_ + 0.1 * found.contrast;
-        seen_x_ = state_.x = found.x;
-        seen_y_ = state_.y = found.y;
-        state_.contrast = found.contrast;
-        last_seen_s_ = time_s;
-        state_.status = MarkerStatus::seen;
-    } else {
-        last_blink_s_ = time_s;  // not visible: a dark moment
+    if (expected_dark) {
+        // A blink is due. The position isn't moved now, so nothing else can take over, but we do
+        // look whether the spot really went dark: a lamp wouldn't.
+        Look check;
+        const double bright_enough = std::max<double>(kMinContrast, 0.5 * on_contrast_);
+        const bool still_bright =
+            look(frame, px, py, kNearRadius, check) && check.contrast >= bright_enough;
+        if (!still_bright) blink_went_dark_ = true;
+        in_blink_ = true;
+        debug_.look_contrast = check.contrast;
         state_.x = px;
         state_.y = py;
         state_.contrast = 0.0;
         state_.status = MarkerStatus::dark;
-    }
+    } else {
+        if (in_blink_) {
+            // A blink has just ended: did it go dark, as the marker does?
+            if (blink_went_dark_) {
+                ++confirmed_blinks_;
+                missed_blinks_ = 0;
+            } else {
+                ++missed_blinks_;
+            }
+            in_blink_ = blink_went_dark_ = false;
+        }
 
-    // Lost: not seen for too long, or seen all the time without a single blink (a lamp).
-    if (time_s - last_seen_s_ > kMaxDarkS || time_s - last_blink_s_ > kMaxNoBlinkS) {
-        state_.status = MarkerStatus::searching;
-        ++state_.losses;
+        // First look close to the prediction. Nothing there, and gone for less than a blink lasts?
+        // Then it is most likely a blink we didn't know the timing of yet: don't go looking
+        // further, or the nearest other bright spot would be taken for it. Only when it has been
+        // gone longer than that is the bigger circle searched (it may have moved while unseen).
+        Look found;
+        const double near_radius = kNearRadius + 0.25 * speed * unseen_s;
+        bool seen = look(frame, px, py, near_radius, found) && found.contrast >= kMinContrast;
+        if (!seen && unseen_s > kBlinkDarkS + 0.02)
+            seen = look(frame, px, py, radius, found) && found.contrast >= kMinContrast;
+        debug_.look_contrast = seen ? found.contrast : 0.0;
+        if (!seen && was_seen) {
+            // Gone dark when no blink was due. It went dark between the last picture that showed
+            // it and this one: the middle of the two is the best guess of when.
+            const double start = 0.5 * (last_seen_s_ + time_s);
+            if (blink_start_s_ < 0.0) {
+                blink_start_s_ = start;  // the first blink: now we know its timing
+            } else {
+                // Timing known, yet dark at another moment: hidden, blurred, or the timing is off.
+                // Only move the timing when two such moments in a row are whole blinks apart.
+                if (pending_start_s_ >= 0.0) {
+                    const double apart = std::fmod(start - pending_start_s_, kBlinkPeriodS);
+                    if (std::min(apart, kBlinkPeriodS - apart) < 0.03) {
+                        blink_start_s_ = start;
+                        missed_blinks_ = 0;
+                    }
+                }
+                pending_start_s_ = start;
+            }
+        }
+        if (seen) {
+            const double since = time_s - last_seen_s_;
+            if (since > 0.0 && since < kMaxDarkS) {
+                // Its speed: how far it moved since it was last seen, smoothed a little.
+                vx_ = 0.5 * vx_ + 0.5 * (found.x - seen_x_) / since;
+                vy_ = 0.5 * vy_ + 0.5 * (found.y - seen_y_) / since;
+            }
+            on_contrast_ =
+                on_contrast_ == 0.0 ? found.contrast : 0.9 * on_contrast_ + 0.1 * found.contrast;
+            seen_x_ = state_.x = found.x;
+            seen_y_ = state_.y = found.y;
+            state_.contrast = found.contrast;
+            last_seen_s_ = time_s;
+            state_.status = MarkerStatus::seen;
+        } else {
+            state_.x = px;
+            state_.y = py;
+            state_.contrast = 0.0;
+            state_.status = MarkerStatus::dark;
+        }
+    }
+    if (confirmed_blinks_ >= kBlinksToConfirm) state_.confirmed = true;
+
+    // Lost: not seen for too long. Rejected: never dark at all, or bright through several blinks.
+    if (time_s - last_seen_s_ > kMaxDarkS) {
+        drop(time_s, false);
+    } else if ((blink_start_s_ < 0.0 && time_s - lock_start_s_ > kMaxNoBlinkS) ||
+               missed_blinks_ >= kMaxMissedBlinks) {
+        drop(time_s, true);
     }
     state_.locked_s = state_.status == MarkerStatus::searching ? 0.0 : time_s - lock_start_s_;
 }

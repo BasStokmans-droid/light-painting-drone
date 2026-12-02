@@ -5,10 +5,12 @@
 //
 // Keys: Space cycles the boost (x1, x4, x16), so the dark infrared picture becomes visible;
 // R switches between the picture and the rhythm map (how strongly each spot flickers at 4 per
-// second, as the marker does); Esc closes. The marker is found by its blink rhythm and then
-// followed picture by picture (see marker_tracker.hpp): a green circle where it is seen, a yellow
-// dotted one where it should be during its dark moments. A red circle marks the brightest spot
-// when it is at least 200.
+// second, as the marker does); C starts and stops a recording of the raw pictures (for
+// rift_replay, at most 20 s, saved in the folder it was started from); Esc closes.
+// The marker is found by its blink rhythm and then followed picture by picture (see
+// marker_tracker.hpp): a green circle where it is seen and confirmed (it blinked at the right
+// moments), a yellow one while that is still being checked, and a yellow dotted one where it
+// should be during its dark moments. A red circle marks the brightest spot when it is at least 200.
 // Drawn with plain Windows GDI, so the experiment needs nothing but libusb.
 
 #define WIN32_LEAN_AND_MEAN
@@ -26,6 +28,7 @@
 #include <vector>
 
 #include "marker_tracker.hpp"
+#include "rift_recording.hpp"
 #include "rift_stream.hpp"
 #include "rift_usb.hpp"
 
@@ -45,14 +48,19 @@ struct Panel {
     double fps = 0.0;
     int frames_at_last_count = 0;
     rift::MarkerTracker tracker;
-    int frames_given = 0;  // how many of the stream's pictures the tracker has had
+    int frames_given = 0;            // how many of the stream's pictures the tracker has had
+    std::FILE* recording = nullptr;  // open while recording
 };
+
+constexpr double kMaxRecordingS = 20.0;  // about 45 MB a second per sensor
 
 struct Viewer {
     std::vector<std::unique_ptr<rift::SensorStream>> streams;
     std::vector<Panel> panels;
     int boost_index = 1;  // start at x4
     bool show_rhythm = false;
+    bool recording_wanted = false;  // switched by the C key
+    double recording_started_s = 0.0;
     bool running = true;
     BITMAPINFO* bitmap_info = nullptr;
 };
@@ -107,11 +115,12 @@ void paint(HWND window, Viewer& viewer) {
         }
         const rift::MarkerState& marker = panel.tracker.state();
         if (marker.status != rift::MarkerStatus::searching) {
-            // Green, solid: seen in this picture. Yellow, dotted: a dark moment, where it should
-            // be.
+            // Green: seen and confirmed. Yellow: seen, still being checked. Yellow, dotted: a
+            // dark moment, where it should be.
             const bool seen = marker.status == rift::MarkerStatus::seen;
-            HPEN pen = seen ? CreatePen(PS_SOLID, 3, RGB(40, 255, 80))
-                            : CreatePen(PS_DOT, 1, RGB(255, 200, 0));
+            HPEN pen = !seen              ? CreatePen(PS_DOT, 1, RGB(255, 200, 0))
+                       : marker.confirmed ? CreatePen(PS_SOLID, 3, RGB(40, 255, 80))
+                                          : CreatePen(PS_SOLID, 2, RGB(255, 200, 0));
             HGDIOBJ old_pen = SelectObject(dc, pen);
             HGDIOBJ old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
             const int x = left + static_cast<int>(marker.x / 2);
@@ -131,18 +140,20 @@ void paint(HWND window, Viewer& viewer) {
         const char* map_note = viewer.show_rhythm ? "   [rhythm map of the last search]" : "";
         if (marker.status != rift::MarkerStatus::searching) {
             std::snprintf(text, sizeof text,
-                          "marker at (%.0f, %.0f)   contrast %.0f   followed for %.1f s   lost %d "
-                          "times%s",
-                          marker.x, marker.y, marker.contrast, marker.locked_s, marker.losses,
-                          map_note);
-            SetTextColor(dc, RGB(40, 255, 80));
+                          "marker %s at (%.0f, %.0f)   contrast %.0f   followed for %.1f s%s",
+                          marker.confirmed ? "confirmed" : "confirming", marker.x, marker.y,
+                          marker.contrast, marker.locked_s, map_note);
+            SetTextColor(dc, marker.confirmed ? RGB(40, 255, 80) : RGB(255, 200, 0));
         } else {
-            std::snprintf(text, sizeof text,
-                          "marker: searching (hold it still for 1.5 s)   lost %d times%s",
-                          marker.losses, map_note);
+            std::snprintf(text, sizeof text, "marker: searching (hold it still for 1.5 s)%s",
+                          map_note);
             SetTextColor(dc, RGB(255, 200, 0));
         }
         TextOutA(dc, left + 8, 28, text, static_cast<int>(std::strlen(text)));
+        std::snprintf(text, sizeof text, "lost %d times, of which %d lamps rejected%s",
+                      marker.losses, marker.rejected, panel.recording ? "   * RECORDING" : "");
+        SetTextColor(dc, panel.recording ? RGB(255, 60, 60) : RGB(0, 220, 255));
+        TextOutA(dc, left + 8, 48, text, static_cast<int>(std::strlen(text)));
     }
     EndPaint(window, &ps);
 }
@@ -158,6 +169,7 @@ LRESULT CALLBACK on_message(HWND window, UINT message, WPARAM wparam, LPARAM lpa
             if (viewer && wparam == VK_SPACE)
                 viewer->boost_index = (viewer->boost_index + 1) % static_cast<int>(kBoosts.size());
             if (viewer && wparam == 'R') viewer->show_rhythm = !viewer->show_rhythm;
+            if (viewer && wparam == 'C') viewer->recording_wanted = !viewer->recording_wanted;
             return 0;
         case WM_CLOSE:
             if (viewer) viewer->running = false;
@@ -226,11 +238,11 @@ int main(int argc, char** argv) {
             RegisterClassA(&window_class);
             RECT size{0, 0, kShownWidth * static_cast<int>(viewer.streams.size()), kShownHeight};
             AdjustWindowRect(&size, WS_OVERLAPPEDWINDOW, FALSE);
-            HWND window =
-                CreateWindowA("rift_view", "Rift sensors (Space: boost, R: rhythm map, Esc: close)",
-                              WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
-                              size.right - size.left, size.bottom - size.top, nullptr, nullptr,
-                              window_class.hInstance, nullptr);
+            HWND window = CreateWindowA(
+                "rift_view", "Rift sensors (Space: boost, R: rhythm map, C: record, Esc: close)",
+                WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
+                size.right - size.left, size.bottom - size.top, nullptr, nullptr,
+                window_class.hInstance, nullptr);
             SetWindowLongPtrA(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&viewer));
 
             const auto started = std::chrono::steady_clock::now();
@@ -246,13 +258,40 @@ int main(int argc, char** argv) {
                 libusb_handle_events_timeout(usb, &wait);
 
                 const auto now = std::chrono::steady_clock::now();
-                // Every new picture goes to the tracker, with the time it arrived.
                 const double now_s = std::chrono::duration<double>(now - started).count();
+                // Recording: start or stop when C was pressed, and stop by itself after 20 s.
+                if (viewer.recording_wanted &&
+                    now_s - viewer.recording_started_s > kMaxRecordingS &&
+                    viewer.panels.front().recording != nullptr)
+                    viewer.recording_wanted = false;
+                for (std::size_t i = 0; i < viewer.panels.size(); ++i) {
+                    Panel& panel = viewer.panels[i];
+                    if (viewer.recording_wanted && panel.recording == nullptr) {
+                        const std::string path = rift::recording_name(viewer.streams[i]->serial());
+                        if (fopen_s(&panel.recording, path.c_str(), "wb") == 0) {
+                            std::printf("Recording to %s\n", path.c_str());
+                            viewer.recording_started_s = now_s;
+                        } else {
+                            panel.recording = nullptr;
+                            viewer.recording_wanted = false;
+                        }
+                    } else if (!viewer.recording_wanted && panel.recording != nullptr) {
+                        std::fclose(panel.recording);
+                        panel.recording = nullptr;
+                        std::printf("Recording stopped.\n");
+                    }
+                }
+
+                // Every new picture goes to the tracker (and the recording), with the time it
+                // arrived.
                 for (std::size_t i = 0; i < viewer.panels.size(); ++i) {
                     Panel& panel = viewer.panels[i];
                     const int frames = viewer.streams[i]->complete_frames();
                     if (frames == panel.frames_given) continue;
-                    panel.tracker.add_frame(viewer.streams[i]->latest_frame(), now_s);
+                    const std::vector<unsigned char>& frame = viewer.streams[i]->latest_frame();
+                    panel.tracker.add_frame(frame, now_s);
+                    if (panel.recording != nullptr)
+                        rift::write_recorded(panel.recording, now_s, frame);
                     panel.frames_given = frames;
                 }
                 const double since_count = std::chrono::duration<double>(now - last_count).count();
@@ -274,6 +313,8 @@ int main(int argc, char** argv) {
                     last_draw = now;
                 }
             }
+            for (Panel& panel : viewer.panels)
+                if (panel.recording != nullptr) std::fclose(panel.recording);
             DestroyWindow(window);
         } else {
             result = 1;

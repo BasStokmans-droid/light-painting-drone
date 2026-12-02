@@ -196,7 +196,25 @@ sensor from different distances (full output: `pictures/2026-11-19-remote-test.t
   marker started moving during a blink, and the follower jumped to another spot during a blink. One change to the
   test itself, said here so it's clear: the made-up marker first went from standing still to 800 px/s in no time,
   exactly during a blink. No drone can do that; it now speeds up over 1 s. All cases pass.
-- **Not tried on the sensor yet:** the follower.
+- **On the sensor:** the follower followed the ball at first, lost it when it moved around, then jumped to some
+  other spot and stayed stuck there.
+
+### 2026-12-02, later: why it got stuck, and recording
+
+- The bug: during an expected blink the follower didn't look, and counted that as a blink. So "never goes dark,
+  drop it" could never happen once the timing was known: a wrong spot was kept forever. The checks didn't catch
+  it, because no case ever made it hold on to a steady spot.
+- Fixed: during an expected blink it now looks at the marker's own spot (15 px) and checks it really went dark.
+  Bright through 3 expected blinks: a lamp, dropped, and the finder skips that place for 5 s. A newly found spot
+  only counts as **confirmed** after 2 real blinks at the right moments (yellow in the live view until then).
+  When the marker vanishes for less than a blink lasts, it is treated as a blink, not searched for further away.
+- New check, the lamp trap: the marker is hidden for 0.5 s with a steady lamp 30 px away. On the way it failed
+  twice (the follower then rejected the real marker over and over, because its blink check looked in a 30 px
+  circle and saw the lamp). Now: it lets go of the lamp after 0.73 s and ends up confirmed on the marker. All
+  10 checks pass.
+- Recording: the C key in the live view saves the raw sensor pictures (`*.rec`, not in git); `rift_replay` plays
+  them through the same tracker and prints what it did with every picture. So the next loss on the real sensor
+  can be looked at picture by picture instead of guessed. Not tried with a real recording yet.
 
 ### The marker, to build
 

@@ -43,8 +43,12 @@ target_link_libraries(rift_capture PRIVATE rift_stream)
 add_executable(rift_view rift_view.cpp)
 target_link_libraries(rift_view PRIVATE rift_stream beacon_finder)
 
+# rift_replay: plays a recording from rift_view through the tracker, no sensor needed.
+add_executable(rift_replay rift_replay.cpp)
+target_link_libraries(rift_replay PRIVATE beacon_finder)
+
 if(MSVC)
-    foreach(target rift_stream beacon_finder beacon_check rift_capture rift_view)
+    foreach(target rift_stream beacon_finder beacon_check rift_capture rift_view rift_replay)
         target_compile_options(${target} PRIVATE /W4 /WX /permissive- /utf-8)
     endforeach()
 endif()
