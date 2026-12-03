@@ -17,6 +17,7 @@ add_executable(lpd_core_tests
     test_axis_hold.cpp
     test_circle_path.cpp
     test_rift_message.cpp
+    test_jump_guard.cpp
     test_recording.cpp
     test_shows.cpp
 )
@@ -26,7 +27,7 @@ target_link_libraries(lpd_core_tests PRIVATE lpd_core lpd_warnings GTest::gtest_
 include(GoogleTest)
 gtest_discover_tests(lpd_core_tests)
 
-add_executable(lpd_tracking_tests test_led_tracker.cpp test_home_point.cpp test_hold_session.cpp
+add_executable(lpd_tracking_tests test_led_tracker.cpp test_home_point.cpp test_hold_session.cpp test_calibration.cpp
                                   test_dark_predictor.cpp test_camera_list.cpp
                                   test_position_fusion.cpp test_motion_detector.cpp
                                   test_led_lock.cpp)

@@ -324,3 +324,32 @@ checked. So nothing has been steered on a Rift sensor yet, and nothing has flown
 
 What went wrong: after the sensors were moved for the drone setup, the side sensor (EE) came up at USB 2 speed and
 could not be opened. Not yet checked whether a USB 3 port fixes it.
+
+## 2026-12-03, evening: first flight on the Rift sensors, and a climb into the ceiling
+
+The side sensor was back at USB 3 after unplugging it and plugging it in again. Then the first flight steered by the
+two Rift sensors, indoors. While flying, both sensors saw the marker in every logged frame.
+
+- The nudge checks passed: 197 px per metre right and 312 up in the front sensor, 372 forward in the side sensor.
+- Holding home worked: from about 85 cm away it was back in about 3 s, then stayed within about 10 cm sideways
+  and 5 cm in height for 14 s.
+- The flat circle followed its path for about 10 s, to within about 3 cm halfway round. Then the front sensor's
+  marker jumped 60 px in one frame, faster than the drone can move, and was lost. The circle stopped and the drone
+  held home, as designed.
+- The upright circle went wrong 1 s in. The front sensor's marker jumped 40 px in one frame and then 90 px sideways,
+  while the side sensor saw the drone not move at all: the front sensor was following another bright spot. That spot
+  looked 25 cm below home, so the code steered up at the full 0.2 m/s. The side sensor saw the drone climb about
+  1.5 m, toward the ceiling, until it was taken over with the remote.
+- On a second try the up nudge did not show up as expected, so it was refused. The cause was not found.
+- The drone drifted a lot in the stages where the code does not steer at all: hovering before the nudges (48 s) and
+  after the refused nudge (27 s).
+
+Changes after this flight, tests only, not flown yet:
+- Space now holds home straight away (home is where the drone is, if H did not set it), as long as a calibration is
+  known. C flies a calibration: 30 cm out and back in each direction, twice, measuring every move in both sensors.
+  The four moves of one direction must agree, or it is refused. It is saved, so the next flight can hold from the
+  start. Before the first calibration the drone only hovers.
+- Three safety checks: a marker that jumps farther than the drone can move is not trusted; neither is one more than
+  80 cm from home; and if the two sensors disagree on the height by more than 15 cm, neither is trusted. In each
+  case those directions hover. The positions from the climb are now tests. 126 automated tests pass.
+- The root cause, what the front sensor jumped to, is not known yet.

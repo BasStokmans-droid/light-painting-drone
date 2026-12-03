@@ -1,91 +1,92 @@
 #pragma once
 
 #include <optional>
+#include <string>
 
 #include "lpd/axis_hold.hpp"
+#include "lpd/calibration.hpp"
 #include "lpd/circle_path.hpp"
+#include "lpd/hold_command.hpp"
 #include "lpd/home_point.hpp"
 
 namespace lpd {
 
-// The steps of the flight test: hover, nudge right and let it settle, nudge up and let it settle,
-// with a side camera also nudge forward and let it settle, then hold home in every direction.
-// Each settle checks how the LED moved; refused means a check failed, so the drone only hovers.
-// From holding, the drone can fly one circle around home and then holds again.
+// What the code does with the drone once it has control. Holding home is what it does whenever
+// it is not doing something else; it can only hold once it knows how the sensors see the drone
+// move (a calibration), so without one it hovers.
 enum class HoldStage {
-    kHovering,
-    kNudgingRight,
-    kSettlingRight,
-    kNudgingUp,
-    kSettlingUp,
-    kNudgingForward,
-    kSettlingForward,
-    kHolding,
-    kCircling,
-    kRefused
-};
-
-// What to send to the drone this frame: speeds in m/s, from the drone's point of view.
-struct HoldCommand {
-    double right_mps = 0.0;
-    double up_mps = 0.0;
-    double forward_mps = 0.0;
+    kHovering,     // no calibration yet: zero speed
+    kHolding,      // steering back to home
+    kCalibrating,  // the calibration flight (C)
+    kCircling,     // one circle around home, then holding again
 };
 
 struct HoldSessionParams {
-    double nudge_speed_mps = 0.15;
-    double nudge_time_s = 2.0;   // 0.15 m/s for 2 s: about 30 cm
-    double settle_time_s = 2.0;  // so the drone has stopped before we measure
-    NudgeCheck check;
     HoldParams hold;
-    bool with_forward = false;  // a side camera is there to see forward and back
+    CalibrationParams calibration;
     CircleParams circle;
+    bool with_side = false;  // a side sensor is there to see forward and back
+    // Safety: never steer on a marker this far from home, or when the two sensors disagree this
+    // much on the height. Both mean a sensor is probably following the wrong spot.
+    double fence_m = 0.8;
+    double height_disagreement_m = 0.15;
 };
 
-// Decides the drone's speeds for each camera frame. It never talks to the drone itself, so the
-// whole sequence can be tested without one.
+// Decides the drone's speeds for each frame. It never talks to the drone itself, so every step
+// can be tested without one.
 class HoldSession {
   public:
-    explicit HoldSession(const HoldSessionParams& params = {}) : params_(params) {}
+    explicit HoldSession(const HoldSessionParams& params = {});
 
-    // Starts the nudges. Takes the LED's offset from home now, to compare with after the nudge.
-    void start_nudge(double now_s, const PixelOffset& offset);
-    void hover() { stage_ = HoldStage::kHovering; }
+    // A calibration from an earlier flight (from a file), so holding can start straight away.
+    void set_calibration(const Calibration& calibration) { calibration_ = calibration; }
+    const std::optional<Calibration>& calibration() const { return calibration_; }
+
+    // The code takes control: holds home if calibrated, otherwise hovers.
+    void take_control();
+
+    // Starts the calibration flight. Returns false if a sensor it needs can't see the marker.
+    // When it ends, the drone holds home with the new calibration, or with the old one if it
+    // failed (calibrator().failure() says why), or hovers if there is none.
+    bool start_calibration(double now_s, const std::optional<PixelOffset>& front,
+                           const std::optional<PixelOffset>& side);
+    const Calibrator& calibrator() const { return calibrator_; }
 
     // Starts one circle around home, only while holding. A flat circle needs the forward scale
-    // from the side camera. Returns whether it started. If a camera it needs loses the LED, the
-    // circle stops and the drone holds home again; it also holds again when the lap is done.
+    // from the side sensor. Returns whether it started. If a sensor it needs can't be trusted,
+    // the circle stops and the drone holds home; it also holds again when the lap is done.
     bool start_circle(double now_s, CirclePlane plane);
     void stop_circle();
 
-    // The speeds to send now, from the LED's offset from home in the front camera and, if there
-    // is one, the side camera. Empty means not in view. Each direction only steers on its own
-    // camera, so losing the side view only stops forward and back.
+    // The speeds to send now, from the marker's offset from home in the front sensor and, if
+    // there is one, the side sensor. Empty means not in view. Each direction only steers on its
+    // own sensor, so losing the side view only stops forward and back.
     HoldCommand update(double now_s, const std::optional<PixelOffset>& front,
                        const std::optional<PixelOffset>& side = std::nullopt);
 
     HoldStage stage() const { return stage_; }
-    std::optional<AxisScale> right_scale() const { return right_scale_; }
-    std::optional<AxisScale> up_scale() const { return up_scale_; }
-    std::optional<AxisScale> forward_scale() const { return forward_scale_; }
+    // Why this frame did not steer on a sensor it could see (the safety checks), or empty.
+    const std::string& caution() const { return caution_; }
 
   private:
-    void enter(HoldStage stage, double now_s);
-    HoldCommand hold(const std::optional<PixelOffset>& front,
-                     const std::optional<PixelOffset>& side) const;
-    HoldCommand circle(double now_s, const std::optional<PixelOffset>& front,
-                       const std::optional<PixelOffset>& side);
-    double nudge_m() const { return params_.nudge_speed_mps * params_.nudge_time_s; }
+    struct Trusted {
+        std::optional<PixelOffset> front;
+        std::optional<PixelOffset> side;
+    };
+    Trusted trust(const std::optional<PixelOffset>& front, const std::optional<PixelOffset>& side);
+    HoldStage resting_stage() const {
+        return calibration_ ? HoldStage::kHolding : HoldStage::kHovering;
+    }
+    HoldCommand hold(const Trusted& seen) const;
+    HoldCommand circle(double now_s, const Trusted& seen);
 
     HoldSessionParams params_;
     HoldStage stage_ = HoldStage::kHovering;
-    double stage_start_s_ = 0.0;
-    PixelOffset before_nudge_;       // in the front camera
-    PixelOffset side_before_nudge_;  // in the side camera, for the forward nudge
-    std::optional<AxisScale> right_scale_;
-    std::optional<AxisScale> up_scale_;
-    std::optional<AxisScale> forward_scale_;
+    std::optional<Calibration> calibration_;
+    Calibrator calibrator_;
+    double circle_start_s_ = 0.0;
     CirclePlane plane_ = CirclePlane::kVertical;
+    std::string caution_;
 };
 
 }  // namespace lpd

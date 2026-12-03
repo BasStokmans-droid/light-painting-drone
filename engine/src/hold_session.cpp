@@ -1,112 +1,28 @@
 #include "lpd/hold_session.hpp"
 
 #include <cmath>
+#include <format>
 
 namespace lpd {
 
-void HoldSession::enter(HoldStage stage, double now_s) {
-    stage_ = stage;
-    stage_start_s_ = now_s;
-}
+HoldSession::HoldSession(const HoldSessionParams& params)
+    : params_(params), calibrator_(params.calibration, params.with_side) {}
 
-void HoldSession::start_nudge(double now_s, const PixelOffset& offset) {
-    before_nudge_ = offset;
-    right_scale_.reset();
-    up_scale_.reset();
-    forward_scale_.reset();
-    enter(HoldStage::kNudgingRight, now_s);
-}
+void HoldSession::take_control() { stage_ = resting_stage(); }
 
-HoldCommand HoldSession::update(double now_s, const std::optional<PixelOffset>& front,
-                                const std::optional<PixelOffset>& side) {
-    const auto& offset = front;  // the right and up nudges are measured in the front camera
-    const double in_stage_s = now_s - stage_start_s_;
-    switch (stage_) {
-        case HoldStage::kNudgingRight:
-            if (in_stage_s < params_.nudge_time_s) return {.right_mps = params_.nudge_speed_mps};
-            enter(HoldStage::kSettlingRight, now_s);
-            return {};
-        case HoldStage::kSettlingRight:
-            if (in_stage_s < params_.settle_time_s || !offset) return {};
-            // Right shows up in x; any movement in y is across the nudge.
-            right_scale_ = measure_scale(nudge_m(), offset->x_px - before_nudge_.x_px,
-                                         offset->y_px - before_nudge_.y_px, params_.check);
-            if (!right_scale_) {
-                enter(HoldStage::kRefused, now_s);
-                return {};
-            }
-            before_nudge_ = *offset;  // the up nudge is measured from here
-            enter(HoldStage::kNudgingUp, now_s);
-            return {};
-        case HoldStage::kNudgingUp:
-            if (in_stage_s < params_.nudge_time_s) return {.up_mps = params_.nudge_speed_mps};
-            enter(HoldStage::kSettlingUp, now_s);
-            return {};
-        case HoldStage::kSettlingUp:
-            if (in_stage_s < params_.settle_time_s || !offset) return {};
-            // Up shows up in y; now x is the movement across.
-            if (params_.with_forward && !side) return {};  // the forward nudge needs its start
-            up_scale_ = measure_scale(nudge_m(), offset->y_px - before_nudge_.y_px,
-                                      offset->x_px - before_nudge_.x_px, params_.check);
-            if (!up_scale_) {
-                enter(HoldStage::kRefused, now_s);
-                return {};
-            }
-            if (!params_.with_forward) {
-                enter(HoldStage::kHolding, now_s);
-                return {};
-            }
-            before_nudge_ = *offset;  // the forward nudge is measured from here, in both cameras
-            side_before_nudge_ = *side;
-            enter(HoldStage::kNudgingForward, now_s);
-            return {};
-        case HoldStage::kNudgingForward:
-            if (in_stage_s < params_.nudge_time_s) return {.forward_mps = params_.nudge_speed_mps};
-            enter(HoldStage::kSettlingForward, now_s);
-            return {};
-        case HoldStage::kSettlingForward: {
-            if (in_stage_s < params_.settle_time_s || !offset || !side) return {};
-            // Forward shows up in the side camera's x; its y is movement across the nudge.
-            const double along_px = side->x_px - side_before_nudge_.x_px;
-            forward_scale_ = measure_scale(nudge_m(), along_px,
-                                           side->y_px - side_before_nudge_.y_px, params_.check);
-            // Cross-check with the front camera: going forward, it should barely see sideways
-            // movement. If it saw more than the side camera did, the drone went sideways instead.
-            const double front_sideways_px = offset->x_px - before_nudge_.x_px;
-            if (std::abs(front_sideways_px) > std::abs(along_px)) forward_scale_.reset();
-            enter(forward_scale_ ? HoldStage::kHolding : HoldStage::kRefused, now_s);
-            return {};
-        }
-        case HoldStage::kHolding:
-            return hold(front, side);
-        case HoldStage::kCircling:
-            return circle(now_s, front, side);
-        case HoldStage::kHovering:
-        case HoldStage::kRefused:
-            return {};
-    }
-    return {};
-}
-
-HoldCommand HoldSession::hold(const std::optional<PixelOffset>& front,
-                              const std::optional<PixelOffset>& side) const {
-    // Each direction steers on its own camera. LED lost in a camera: those directions get zero,
-    // hover rather than steer on old information.
-    HoldCommand command;
-    if (front) {
-        command.right_mps = hold_speed(params_.hold, *right_scale_, front->x_px);
-        command.up_mps = hold_speed(params_.hold, *up_scale_, front->y_px);
-    }
-    if (forward_scale_ && side)
-        command.forward_mps = hold_speed(params_.hold, *forward_scale_, side->x_px);
-    return command;
+bool HoldSession::start_calibration(double now_s, const std::optional<PixelOffset>& front,
+                                    const std::optional<PixelOffset>& side) {
+    if (!calibrator_.start(now_s, front, side)) return false;
+    stage_ = HoldStage::kCalibrating;
+    return true;
 }
 
 bool HoldSession::start_circle(double now_s, CirclePlane plane) {
     if (stage_ != HoldStage::kHolding) return false;
-    if (plane == CirclePlane::kHorizontal && !forward_scale_) return false;
+    if (plane == CirclePlane::kHorizontal && !calibration_->forward) return false;
     plane_ = plane;
-    enter(HoldStage::kCircling, now_s);
+    circle_start_s_ = now_s;
+    stage_ = HoldStage::kCircling;
     return true;
 }
 
@@ -114,32 +30,103 @@ void HoldSession::stop_circle() {
     if (stage_ == HoldStage::kCircling) stage_ = HoldStage::kHolding;
 }
 
-HoldCommand HoldSession::circle(double now_s, const std::optional<PixelOffset>& front,
+HoldCommand HoldSession::update(double now_s, const std::optional<PixelOffset>& front,
                                 const std::optional<PixelOffset>& side) {
-    const bool flat = plane_ == CirclePlane::kHorizontal;
-    // Without the cameras this circle needs, we can't tell where on it the drone is: stop
-    // circling and hold home with what is still in view.
-    if (!front || (flat && !side)) {
-        stop_circle();
-        return hold(front, side);
+    caution_.clear();
+    switch (stage_) {
+        case HoldStage::kHovering:
+            return {};
+        case HoldStage::kCalibrating: {
+            // The calibration moves the drone on purpose and measures the raw positions.
+            const HoldCommand command = calibrator_.update(now_s, front, side);
+            if (calibrator_.running()) return command;
+            if (calibrator_.result()) calibration_ = calibrator_.result();
+            stage_ = resting_stage();
+            return {};
+        }
+        case HoldStage::kHolding:
+            return hold(trust(front, side));
+        case HoldStage::kCircling:
+            return circle(now_s, trust(front, side));
     }
-    const CirclePoint point = circle_point(params_.circle, now_s - stage_start_s_);
+    return {};
+}
+
+HoldSession::Trusted HoldSession::trust(const std::optional<PixelOffset>& front,
+                                        const std::optional<PixelOffset>& side) {
+    const Calibration& calibration = *calibration_;
+    Trusted seen{front, side};
+    if (seen.front) {
+        const double right_m = seen.front->x_px / calibration.right.px_per_m;
+        const double up_m = seen.front->y_px / calibration.up.px_per_m;
+        if (std::hypot(right_m, up_m) > params_.fence_m) {
+            caution_ = std::format("front sensor sees it {:.0f} cm from home: not trusted",
+                                   100.0 * std::hypot(right_m, up_m));
+            seen.front.reset();
+        }
+    }
+    if (seen.side && calibration.forward) {
+        const double forward_m = seen.side->x_px / calibration.forward->px_per_m;
+        if (std::abs(forward_m) > params_.fence_m) {
+            caution_ = std::format("side sensor sees it {:.0f} cm from home: not trusted",
+                                   100.0 * std::abs(forward_m));
+            seen.side.reset();
+        }
+    }
+    // Both sensors see the height. If they disagree, one follows the wrong spot, and we can't
+    // tell which: trust neither.
+    if (seen.front && seen.side && calibration.side_up) {
+        const double front_up_m = seen.front->y_px / calibration.up.px_per_m;
+        const double side_up_m = seen.side->y_px / calibration.side_up->px_per_m;
+        if (std::abs(front_up_m - side_up_m) > params_.height_disagreement_m) {
+            caution_ = std::format("the sensors disagree on the height by {:.0f} cm: not trusted",
+                                   100.0 * std::abs(front_up_m - side_up_m));
+            seen.front.reset();
+            seen.side.reset();
+        }
+    }
+    return seen;
+}
+
+HoldCommand HoldSession::hold(const Trusted& seen) const {
+    // Each direction steers on its own sensor. A sensor that can't be trusted: those directions
+    // get zero, hover rather than steer on wrong information.
+    const Calibration& calibration = *calibration_;
+    HoldCommand command;
+    if (seen.front) {
+        command.right_mps = hold_speed(params_.hold, calibration.right, seen.front->x_px);
+        command.up_mps = hold_speed(params_.hold, calibration.up, seen.front->y_px);
+    }
+    if (calibration.forward && seen.side)
+        command.forward_mps = hold_speed(params_.hold, *calibration.forward, seen.side->x_px);
+    return command;
+}
+
+HoldCommand HoldSession::circle(double now_s, const Trusted& seen) {
+    const bool flat = plane_ == CirclePlane::kHorizontal;
+    // Without the sensors this circle needs, we can't tell where on it the drone is: stop
+    // circling and hold home with what can still be trusted.
+    if (!seen.front || (flat && !seen.side)) {
+        stop_circle();
+        return hold(seen);
+    }
+    const CirclePoint point = circle_point(params_.circle, now_s - circle_start_s_);
     if (point.done) {
         stop_circle();
-        return hold(front, side);
+        return hold(seen);
     }
-
     // Start from holding home in every direction, then let the circle's two directions follow
     // the moving point instead.
-    HoldCommand command = hold(front, side);
-    command.right_mps =
-        track_speed(params_.hold, *right_scale_, front->x_px, point.first_m, point.first_mps);
+    const Calibration& calibration = *calibration_;
+    HoldCommand command = hold(seen);
+    command.right_mps = track_speed(params_.hold, calibration.right, seen.front->x_px,
+                                    point.first_m, point.first_mps);
     if (flat)
-        command.forward_mps = track_speed(params_.hold, *forward_scale_, side->x_px, point.second_m,
-                                          point.second_mps);
+        command.forward_mps = track_speed(params_.hold, *calibration.forward, seen.side->x_px,
+                                          point.second_m, point.second_mps);
     else
-        command.up_mps =
-            track_speed(params_.hold, *up_scale_, front->y_px, point.second_m, point.second_mps);
+        command.up_mps = track_speed(params_.hold, calibration.up, seen.front->y_px, point.second_m,
+                                     point.second_mps);
     return command;
 }
 
