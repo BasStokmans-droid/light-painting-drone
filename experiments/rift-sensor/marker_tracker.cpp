@@ -185,8 +185,15 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
         Look found;
         const double near_radius = kNearRadius + 0.25 * speed * unseen_s;
         bool seen = look(frame, px, py, near_radius, found) && found.contrast >= kMinContrast;
-        if (!seen && unseen_s > kBlinkDarkS + 0.02)
+        if (!seen && unseen_s > kBlinkDarkS + 0.02) {
             seen = look(frame, px, py, radius, found) && found.contrast >= kMinContrast;
+            // Found again, but away from where it should be: it may be something else (a lamp
+            // nearby). It has to prove it blinks again before it counts.
+            if (seen) {
+                confirmed_blinks_ = 0;
+                state_.confirmed = false;
+            }
+        }
         debug_.look_contrast = seen ? found.contrast : 0.0;
         if (!seen && was_seen) {
             // Gone dark when no blink was due. It went dark between the last picture that showed
@@ -231,10 +238,13 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
     if (confirmed_blinks_ >= kBlinksToConfirm) state_.confirmed = true;
 
     // Lost: not seen for too long. Rejected: never dark at all, or bright through several blinks.
+    // A confirmed marker gets more blinks: it has shown it is the marker, and a blink can be
+    // missed for other reasons (a lost picture, other infrared light next to it).
+    const int max_missed = state_.confirmed ? kMaxMissedBlinksConfirmed : kMaxMissedBlinks;
     if (time_s - last_seen_s_ > kMaxDarkS) {
         drop(time_s, false);
     } else if ((blink_start_s_ < 0.0 && time_s - lock_start_s_ > kMaxNoBlinkS) ||
-               missed_blinks_ >= kMaxMissedBlinks) {
+               missed_blinks_ >= max_missed) {
         drop(time_s, true);
     }
     state_.locked_s = state_.status == MarkerStatus::searching ? 0.0 : time_s - lock_start_s_;

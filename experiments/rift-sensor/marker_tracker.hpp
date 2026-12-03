@@ -13,7 +13,10 @@
 // doesn't move its position (whatever else is bright nearby gets no chance to take over), but it
 // does look whether the spot really went dark. A new spot only counts ("confirmed") after two
 // real blinks at the right moments; a spot that stays bright through three expected blinks is a
-// lamp: it is dropped and the finder skips that place for a while.
+// lamp: it is dropped and the finder skips that place for a while. A confirmed marker may miss
+// twelve (3 s): a blink can be missed for other reasons, like a lost picture or other infrared
+// light right next to it. If it is found again away from where it should be, it is no longer
+// confirmed and has to prove itself again, so a lamp it slid onto gets no such grace.
 
 #include <vector>
 
@@ -48,6 +51,7 @@ class MarkerTracker {
     static constexpr double kMaxDarkS = 0.25;        // not seen for longer than this: lost
     static constexpr double kMaxNoBlinkS = 0.75;     // not a single dark moment this long: a lamp
     static constexpr int kMaxMissedBlinks = 3;       // bright through this many blinks: a lamp
+    static constexpr int kMaxMissedBlinksConfirmed = 12;  // the same once confirmed: 3 s
     static constexpr int kBlinksToConfirm = 2;
     static constexpr double kSearchEveryS = 0.1;   // how often the finder searches while lost
     static constexpr double kAvoidS = 5.0;         // how long the finder skips a rejected place

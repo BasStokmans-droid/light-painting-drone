@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <format>
 #include <vector>
 
 #include "beacon_finder.hpp"
@@ -203,6 +204,42 @@ bool lamp_trap() {
     return ok;
 }
 
+// Missed blinks: the marker is found and confirmed, then for a while some of its blinks don't
+// show up in the pictures (lost USB frames, the drone's own infrared next to it filling in the
+// dark moment). A confirmed marker must not be dropped for that: it is still where it was.
+// With keep false: it never blinks again (it is a lamp now), so it must be dropped within 3.5 s.
+bool missed_blinks(int missed_in_a_row, bool keep) {
+    constexpr double kMarkerX = 640.0;
+    constexpr double kMarkerY = 480.0;
+    rift::MarkerTracker tracker;
+    Noise noise;
+    std::vector<unsigned char> frame(rift::kFrameSize);
+    bool confirmed_at_4s = false;
+    double dropped_at = -1.0;
+    for (int i = 0; i < 10 * 36; ++i) {
+        const double t = i / 36.0 + noise.next(3) / 1000.0;
+        for (auto& p : frame) p = static_cast<unsigned char>(17 + noise.next(2));
+        // From 4 s on, this many blinks in a row stay bright, then one shows, and so on.
+        const int blink = static_cast<int>((t + 10.0) / 0.25);
+        const bool blink_hidden = t >= 4.0 && blink % (missed_in_a_row + 1) != 0;
+        if (blink_hidden || std::fmod(t + 10.0, 0.25) >= 0.05)
+            add_disc(frame, kMarkerX, kMarkerY, 8.0, 30);
+        tracker.add_frame(frame, t);
+        if (t < 4.0) confirmed_at_4s = tracker.state().confirmed;
+        if (dropped_at < 0.0 && tracker.state().losses > 0) dropped_at = t;
+    }
+    const rift::MarkerState& s = tracker.state();
+    const bool ok = confirmed_at_4s &&
+                    (keep ? s.losses == 0 && s.confirmed : dropped_at > 4.0 && dropped_at < 7.5);
+    std::printf(
+        "%-46s %s: lost %d times (first at %.2f s), %sconfirmed at the end\n",
+        keep ? std::format("{} of every {} blinks missed", missed_in_a_row, missed_in_a_row + 1)
+                   .c_str()
+             : "never blinks again from 4 s",
+        ok ? "OK  " : "FAIL", s.losses, dropped_at, s.confirmed ? "" : "not ");
+    return ok;
+}
+
 }  // namespace
 
 int main(int argc, char**) {
@@ -231,5 +268,10 @@ int main(int argc, char**) {
 
     std::printf("\nNot getting stuck on a lamp:\n");
     all = lamp_trap() && all;
+
+    std::printf("\nKeeping a confirmed marker whose blinks are sometimes missed:\n");
+    for (int missed : {2, 4, 8}) all = missed_blinks(missed, true) && all;
+    std::printf("\nStill dropping a confirmed marker that stops blinking for good:\n");
+    all = missed_blinks(1000, false) && all;
     return all ? 0 : 1;
 }

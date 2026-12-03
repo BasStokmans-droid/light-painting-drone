@@ -233,6 +233,20 @@ sensor from different distances (full output: `pictures/2026-11-19-remote-test.t
   prints pictures, incomplete pictures and errors once a second; `--quit N` closes it by itself (force-closing it
   left both sensors refusing to start for a moment).
 
+### 2026-12-03: more patience with a confirmed marker
+
+- In the flights of 2026-12-03 the front sensor's marker was lost in rift_view itself several times, for 1 to 5 s.
+  The cause is not proven (nothing logged why), but it fits the lamp rule: bright through 3 expected blinks, so
+  dropped and its place skipped for 5 s. A blink can be missed for other reasons, like a lost picture or the
+  drone's own infrared next to the marker.
+- Changed: a **confirmed** marker may miss 12 blinks in a row (3 s) instead of 3. A spot found again away from
+  where it should be loses its confirmation and has to prove it blinks again, so a lamp it slides onto still gets
+  only 3. New checks: a marker missing 2, 4 or 8 of every few blinks is kept (the old rule dropped it at 4); one
+  that stops blinking for good is still dropped, 2.8 s later. The lamp trap still passes (0.73 s on the lamp).
+  Checks only, not tried on the sensors yet.
+- Not done: blinking faster. The sensors take about 46 pictures a second; a light blinking faster than that looks
+  steadily on to them, and the blink is what tells the marker apart.
+
 ### The marker, to build
 
 - The infrared LED from a TV remote (most likely 940 nm). Long leg is plus.
