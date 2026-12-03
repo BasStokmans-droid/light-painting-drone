@@ -10,7 +10,8 @@ with a self-built light on a DJI Mini 2. Read the job posting closely: C++ is a 
 written any. Decided the project had to be built around C++.
 
 Rejected along the way: using Oculus Rift sensors for tracking (too much reverse engineering), and buying a
-research drone (budget). Tracking will use webcams following the LED itself.
+research drone (budget). Tracking will use webcams following the LED itself. (I came back to the Rift sensors
+later: see 2026-11-19 to 2026-12-02.)
 
 ## October: the light
 
@@ -300,6 +301,46 @@ for auto. `lpd_tracker --reset-cameras` now asks Windows (DirectShow) for each c
 setting, and sets each one back, on auto wherever the camera can do auto: 10 settings on the FHD, 9 on the UGREEN.
 The tracker does the same at exit. Whether exposure is really on auto afterwards can't be read through OpenCV; that
 is checked by looking at the cameras in another app.
+
+## 2026-11-19 to 2026-12-02: back to the Oculus Rift sensors, after all
+
+At the start I had ruled out the Oculus Rift sensors as too much reverse engineering. Weeks of webcams changed
+my mind. A webcam only finds the drone while the painting LED is on, and a light painting has gaps where it is off.
+In a dim room the webcams mixed up the LED with its reflection and with lamps, the side camera saw the LED in only
+31% of its pictures, and the detector that looked for the drone itself wandered off. Motion-capture studios solve
+this with infrared: markers that only infrared cameras see, in a picture where everything else is black. The two
+Rift CV1 sensors I already had are exactly such cameras. So I tried them, as a separate experiment on its own branch
+(`experiment/rift-sensor`), so the tracker would not depend on it until it worked. The full day-by-day notes are in
+that branch's `experiments/rift-sensor/README.md`.
+
+Getting a picture out of them:
+- To Windows a Rift sensor is not a webcam: it uses Oculus's own driver, so OpenCV can't open it. An open-source
+  driver showed how it streams: 1280 x 960 grey pictures over USB 3, with a filter that blocks visible light.
+- The first driver swap (WinUSB) opened the sensor, but every picture transfer failed with "the parameter is
+  incorrect", a known Windows problem. With the libusbK driver instead, the first pictures came: nearly black, only
+  daylight through a window showed up.
+- A TV remote's infrared LED showed up bright on both sensors, also from further away. So did an ordinary light
+  bulb, because a bulb gives off mostly infrared. The sensors see only infrared; the job became recognising *my*
+  light among other infrared sources.
+
+Telling the marker apart, the way Oculus does it with its LEDs: a rhythm.
+- An infrared LED on the ESP32, inside a ping-pong ball so it glows in every direction, blinks 200 ms on and 50 ms
+  off, four times a second. A lamp or the sun doesn't do that.
+- The finder looks for a spot that swings at exactly 4 Hz for 1.5 s. A first version missed it now and then: the
+  blink's overtones leaked into the check for 6 Hz. A longer window fixed that.
+- Once found, a follower keeps up with it from picture to picture: predict where it will be, look only there, and at
+  every expected blink check that it really went dark.
+- On the real sensor the follower first got stuck on another spot and kept it forever. The bug: during a blink it
+  didn't look, and counted that as a blink, so a lamp could never be caught. Now it checks, a spot that stays bright
+  through 3 blinks is dropped as a lamp, and a new spot only counts ("confirmed") after 2 real blinks. A made-up
+  test, the lamp trap, hides the marker next to a steady lamp: the follower lets go of the lamp within 0.73 s.
+- A recorder saves the raw pictures, so a loss can be replayed picture by picture instead of guessed.
+
+The last surprise was not in the code. With both sensors running, one picture froze. Each sensor sends about 60
+MB/s on a fixed schedule, and both were on the same USB controller: the second took the first one's room. On two
+different controllers both ran at about 46 pictures a second. Lesson: one sensor per USB controller.
+
+By 2 December both sensors followed the blinking marker live. Everything from 3 December on flies on them.
 
 ## 2026-12-03: a circle around home, steered by the Rift sensors (not flown yet)
 
