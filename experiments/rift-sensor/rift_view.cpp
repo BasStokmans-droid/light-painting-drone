@@ -4,6 +4,9 @@
 //   rift_view SERIAL [SERIAL]  only these (see rift_probe for the serial numbers)
 //   rift_view --record N       also record the first N seconds (at most 20), as the C key does
 //   rift_view --quit N         close by itself after N seconds (for tests)
+//   rift_view --send PORT      after every picture, send where the marker is to the drone
+//                              tracker on this computer (lpd_tracker --rift PORT), over UDP:
+//                              "rift SERIAL STATUS CONFIRMED X Y", STATUS search, seen or dark
 //
 // Keys: Space cycles the boost (x1, x4, x16), so the dark infrared picture becomes visible;
 // R switches between the picture and the rhythm map (how strongly each spot flickers at 4 per
@@ -55,6 +58,45 @@ struct Panel {
 };
 
 constexpr double kMaxRecordingS = 20.0;  // about 45 MB a second per sensor
+
+// --send: one short UDP message per picture to a port on this same computer (127.0.0.1).
+class MarkerSender {
+  public:
+    explicit MarkerSender(int port) {
+        WSADATA wsa_data{};
+        started_ = WSAStartup(MAKEWORD(2, 2), &wsa_data) == 0;
+        if (started_) socket_ = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        target_.sin_family = AF_INET;
+        target_.sin_port = htons(static_cast<u_short>(port));
+        target_.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    }
+    ~MarkerSender() {
+        if (socket_ != INVALID_SOCKET) closesocket(socket_);
+        if (started_) WSACleanup();
+    }
+    MarkerSender(const MarkerSender&) = delete;
+    MarkerSender& operator=(const MarkerSender&) = delete;
+
+    bool ready() const { return socket_ != INVALID_SOCKET; }
+
+    void send(const std::string& serial, const rift::MarkerState& marker) {
+        const char* status = marker.status == rift::MarkerStatus::searching ? "search"
+                             : marker.status == rift::MarkerStatus::seen    ? "seen"
+                                                                            : "dark";
+        char line[128];
+        const int length =
+            std::snprintf(line, sizeof(line), "rift %s %s %d %.1f %.1f", serial.c_str(), status,
+                          marker.confirmed ? 1 : 0, marker.x, marker.y);
+        // Fire-and-forget: the next picture replaces a lost message.
+        sendto(socket_, line, length, 0, reinterpret_cast<const sockaddr*>(&target_),
+               static_cast<int>(sizeof(target_)));
+    }
+
+  private:
+    bool started_ = false;
+    SOCKET socket_ = INVALID_SOCKET;
+    sockaddr_in target_{};
+};
 
 struct Viewer {
     std::vector<std::unique_ptr<rift::SensorStream>> streams;
@@ -196,6 +238,7 @@ int main(int argc, char** argv) {
     double record_s = 0.0;  // --record N: record N seconds straight away, without the C key
     double quit_s = 0.0;    // --quit N: close by itself after N seconds (for tests)
     int transfers = 16;     // --transfers N: USB transfers in flight per sensor
+    int send_port = 0;      // --send PORT: report the marker to lpd_tracker
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--record" && i + 1 < argc)
             record_s = std::min(kMaxRecordingS, std::stod(argv[++i]));
@@ -203,6 +246,8 @@ int main(int argc, char** argv) {
             quit_s = std::stod(argv[++i]);
         else if (std::string(argv[i]) == "--transfers" && i + 1 < argc)
             transfers = std::stoi(argv[++i]);
+        else if (std::string(argv[i]) == "--send" && i + 1 < argc)
+            send_port = std::stoi(argv[++i]);
         else
             serials.emplace_back(argv[i]);
     }
@@ -214,6 +259,16 @@ int main(int argc, char** argv) {
     }
 
     int result = 0;
+    std::unique_ptr<MarkerSender> sender;
+    if (send_port > 0) {
+        sender = std::make_unique<MarkerSender>(send_port);
+        if (!sender->ready()) {
+            std::fprintf(stderr, "Could not open a UDP socket for --send.\n");
+            libusb_exit(usb);
+            return 1;
+        }
+        std::printf("Sending the marker to port %d on this computer.\n", send_port);
+    }
     {
         Viewer viewer;
         if (record_s > 0.0) {
@@ -311,6 +366,7 @@ int main(int argc, char** argv) {
                     if (frames == panel.frames_given) continue;
                     const std::vector<unsigned char>& frame = viewer.streams[i]->latest_frame();
                     panel.tracker.add_frame(frame, now_s);
+                    if (sender) sender->send(viewer.streams[i]->serial(), panel.tracker.state());
                     if (panel.recording != nullptr)
                         rift::write_recorded(panel.recording, now_s, frame);
                     panel.frames_given = frames;
