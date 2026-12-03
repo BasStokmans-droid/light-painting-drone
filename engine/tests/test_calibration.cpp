@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include "fake_sensor_drone.hpp"
@@ -9,8 +10,14 @@ namespace {
 
 constexpr double kStep_s = 0.02;  // 50 frames a second
 
-// Runs a calibration on the fake drone until it stops. Returns how long it took.
-double run(lpd::Calibrator& calibrator, test::FakeSensorDrone& drone, bool with_side) {
+struct FlightResult {
+    double took_s = 0.0;
+    double farthest_m = 0.0;  // the farthest from home in any one direction
+};
+
+// Runs a calibration on the fake drone until it stops.
+FlightResult run(lpd::Calibrator& calibrator, test::FakeSensorDrone& drone, bool with_side) {
+    FlightResult result;
     double now_s = 0.0;
     const auto side = [&]() -> std::optional<lpd::PixelOffset> {
         if (with_side) return drone.side();
@@ -20,8 +27,11 @@ double run(lpd::Calibrator& calibrator, test::FakeSensorDrone& drone, bool with_
     while (calibrator.running() && now_s < 200.0) {
         now_s += kStep_s;
         drone.fly(calibrator.update(now_s, drone.front(), side()), kStep_s);
+        result.farthest_m = std::max({result.farthest_m, std::abs(drone.right_m),
+                                      std::abs(drone.up_m), std::abs(drone.forward_m)});
     }
-    return now_s;
+    result.took_s = now_s;
+    return result;
 }
 
 }  // namespace
@@ -41,24 +51,36 @@ TEST(Calibration, LearnsHowBothSensorsSeeEveryDirection) {
     EXPECT_NEAR(result.side_up->px_per_m, -230.0, 5.0);
 }
 
-TEST(Calibration, EndsBackAtHome) {
+TEST(Calibration, StaysNearHomeAndEndsThere) {
     test::FakeSensorDrone drone;
     lpd::Calibrator calibrator({}, true);
-    const double took_s = run(calibrator, drone, true);
-    EXPECT_NEAR(drone.right_m, 0.0, 0.01);
-    EXPECT_NEAR(drone.up_m, 0.0, 0.01);
-    EXPECT_NEAR(drone.forward_m, 0.0, 0.01);
-    // 3 directions, 4 moves each, 2 s moving and 2 s settling: 48 s.
-    EXPECT_NEAR(took_s, 48.0, 1.0);
+    const FlightResult result = run(calibrator, drone, true);
+    EXPECT_LE(result.farthest_m, 0.35);  // one 30 cm move at a time
+    EXPECT_NEAR(drone.right_m, 0.0, 0.05);
+    EXPECT_NEAR(drone.up_m, 0.0, 0.05);
+    EXPECT_NEAR(drone.forward_m, 0.0, 0.05);
+    EXPECT_LT(result.took_s, 60.0);
+}
+
+TEST(Calibration, ASteadyDriftCancelsOut) {
+    // Pushed right at 2 cm/s, as the drone drifted in the flight of 2026-12-03: the right move
+    // looks bigger and the left move smaller, but their average is right, and holding the
+    // directions already measured keeps it near home.
+    test::FakeSensorDrone drone;
+    drone.drift_right_mps = 0.02;
+    lpd::Calibrator calibrator({}, true);
+    const FlightResult result = run(calibrator, drone, true);
+    ASSERT_TRUE(calibrator.result().has_value()) << calibrator.failure();
+    EXPECT_NEAR(calibrator.result()->right.px_per_m, -200.0, 10.0);
+    EXPECT_LE(result.farthest_m, 0.45);
 }
 
 TEST(Calibration, WithoutASideSensorOnlyRightAndUp) {
     test::FakeSensorDrone drone;
     lpd::Calibrator calibrator({}, false);
-    const double took_s = run(calibrator, drone, false);
+    run(calibrator, drone, false);
     ASSERT_TRUE(calibrator.result().has_value()) << calibrator.failure();
     EXPECT_FALSE(calibrator.result()->forward.has_value());
-    EXPECT_NEAR(took_s, 32.0, 1.0);
 }
 
 TEST(Calibration, RefusesAMoveThatDidNotShowUp) {
@@ -70,20 +92,34 @@ TEST(Calibration, RefusesAMoveThatDidNotShowUp) {
     EXPECT_NE(calibrator.failure().find("right"), std::string::npos);
 }
 
-TEST(Calibration, RefusesMovesThatMeasureTooDifferently) {
-    // The sensor's scale changes halfway (it was following another spot): the four right moves
-    // can't agree.
+TEST(Calibration, RefusesWhenRightAndLeftMeasureTooDifferently) {
+    // The sensor's scale doubles after the right move (it was following another spot).
     test::FakeSensorDrone drone;
     lpd::Calibrator calibrator({}, false);
     double now_s = 0.0;
     ASSERT_TRUE(calibrator.start(now_s, drone.front(), std::nullopt));
     while (calibrator.running() && now_s < 200.0) {
         now_s += kStep_s;
-        drone.right_px_per_m = now_s < 8.0 ? -200.0 : -400.0;
+        drone.right_px_per_m = now_s < 4.5 ? -200.0 : -400.0;
         drone.fly(calibrator.update(now_s, drone.front(), std::nullopt), kStep_s);
     }
     EXPECT_FALSE(calibrator.result().has_value());
-    EXPECT_FALSE(calibrator.failure().empty());
+    EXPECT_NE(calibrator.failure().find("too differently"), std::string::npos);
+}
+
+TEST(Calibration, GivesUpWhenItCannotGetBackHome) {
+    // After the right move the drone stops answering right and left.
+    test::FakeSensorDrone drone;
+    lpd::Calibrator calibrator({}, false);
+    double now_s = 0.0;
+    ASSERT_TRUE(calibrator.start(now_s, drone.front(), std::nullopt));
+    while (calibrator.running() && now_s < 200.0) {
+        now_s += kStep_s;
+        if (now_s > 3.0) drone.right_response = 0.0;
+        drone.fly(calibrator.update(now_s, drone.front(), std::nullopt), kStep_s);
+    }
+    EXPECT_NE(calibrator.failure().find("back home"), std::string::npos);
+    EXPECT_NEAR(now_s, 14.0, 0.2);  // 2 s out, 2 s measuring, 10 s trying to get home
 }
 
 TEST(Calibration, GivesUpWhenTheMarkerStaysLost) {

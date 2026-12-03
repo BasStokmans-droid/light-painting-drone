@@ -48,9 +48,11 @@ std::optional<double> agreed(const std::vector<double>& values, double max_sprea
     return mean;
 }
 
-const char* axis_name(int axis) {
-    constexpr const char* kNames[] = {"right", "up", "forward"};
-    return kNames[axis];
+// The direction of a move, as a word: right or left, up or down, forward or backward.
+const char* direction_name(int axis, double sign) {
+    constexpr const char* kOut[] = {"right", "up", "forward"};
+    constexpr const char* kBack[] = {"left", "down", "backward"};
+    return sign > 0 ? kOut[axis] : kBack[axis];
 }
 
 }  // namespace
@@ -60,20 +62,19 @@ Calibrator::Calibrator(const CalibrationParams& params, bool with_side)
     std::vector<Axis> axes{Axis::kRight, Axis::kUp};
     if (with_side) axes.push_back(Axis::kForward);
     for (const Axis axis : axes) {
-        for (int round = 0; round < params.rounds; ++round) {
-            moves_.push_back({axis, +1.0});
-            moves_.push_back({axis, -1.0});
-        }
+        moves_.push_back({axis, +1.0});
+        moves_.push_back({axis, -1.0});
     }
 }
 
 bool Calibrator::start(double now_s, const std::optional<PixelOffset>& front,
                        const std::optional<PixelOffset>& side) {
     if (!front || (with_side_ && !side)) return false;
-    right_px_per_m_.clear();
-    up_px_per_m_.clear();
-    forward_px_per_m_.clear();
-    side_up_px_per_m_.clear();
+    for (int axis = 0; axis < 3; ++axis) {
+        samples_[axis].clear();
+        scale_[axis].reset();
+    }
+    side_up_samples_.clear();
     result_.reset();
     failure_.clear();
     index_ = 0;
@@ -86,8 +87,42 @@ void Calibrator::begin_move(double now_s, const PixelOffset& front,
                             const std::optional<PixelOffset>& side) {
     front_before_ = front;
     side_before_ = side;
-    moving_ = true;
+    phase_ = Phase::kMoving;
     phase_start_s_ = now_s;
+}
+
+std::optional<double> Calibrator::metres_from_home(Axis axis,
+                                                   const std::optional<PixelOffset>& front,
+                                                   const std::optional<PixelOffset>& side) const {
+    const auto& scale = scale_[static_cast<int>(axis)];
+    if (!scale) return std::nullopt;
+    switch (axis) {
+        case Axis::kRight:
+            if (front) return front->x_px / *scale;
+            break;
+        case Axis::kUp:
+            if (front) return front->y_px / *scale;
+            break;
+        case Axis::kForward:
+            if (side) return side->x_px / *scale;
+            break;
+    }
+    return std::nullopt;
+}
+
+HoldCommand Calibrator::hold_known(const std::optional<PixelOffset>& front,
+                                   const std::optional<PixelOffset>& side,
+                                   std::optional<Axis> free_axis) const {
+    HoldCommand command;
+    double* speeds[] = {&command.right_mps, &command.up_mps, &command.forward_mps};
+    for (const Axis axis : {Axis::kRight, Axis::kUp, Axis::kForward}) {
+        if (axis == free_axis) continue;
+        const auto from_home_m = metres_from_home(axis, front, side);
+        if (!from_home_m) continue;
+        // hold_speed takes pixels and a scale; one metre at a scale of 1 px/m is the same.
+        *speeds[static_cast<int>(axis)] = hold_speed(params_.hold, {1.0}, *from_home_m);
+    }
+    return command;
 }
 
 HoldCommand Calibrator::update(double now_s, const std::optional<PixelOffset>& front,
@@ -95,42 +130,77 @@ HoldCommand Calibrator::update(double now_s, const std::optional<PixelOffset>& f
     if (!running_) return {};
     const Move& move = moves_[index_];
     const double in_phase_s = now_s - phase_start_s_;
-    if (moving_) {
-        if (in_phase_s < params_.move_s) {
+    switch (phase_) {
+        case Phase::kMoving: {
+            if (in_phase_s >= params_.move_s) {
+                phase_ = Phase::kSettling;
+                phase_start_s_ = now_s;
+                return hold_known(front, side, move.axis);
+            }
+            HoldCommand command = hold_known(front, side, move.axis);
             const double speed = move.sign * params_.speed_mps;
             switch (move.axis) {
                 case Axis::kRight:
-                    return {.right_mps = speed};
+                    command.right_mps = speed;
+                    break;
                 case Axis::kUp:
-                    return {.up_mps = speed};
+                    command.up_mps = speed;
+                    break;
                 case Axis::kForward:
-                    return {.forward_mps = speed};
+                    command.forward_mps = speed;
+                    break;
             }
+            return command;
         }
-        moving_ = false;
-        phase_start_s_ = now_s;
-        return {};
+        case Phase::kSettling: {
+            // Wait, then measure as soon as every sensor it needs sees the marker.
+            const HoldCommand command = hold_known(front, side, move.axis);
+            if (in_phase_s < params_.settle_s) return command;
+            if (!front || (with_side_ && !side)) {
+                if (in_phase_s >= params_.settle_s + params_.wait_s)
+                    fail(std::format("a sensor lost the marker after the {} move",
+                                     direction_name(static_cast<int>(move.axis), move.sign)));
+                return command;
+            }
+            if (!measure(*front, side)) return {};
+            phase_ = Phase::kReturning;
+            phase_start_s_ = now_s;
+            home_since_s_.reset();
+            return hold_known(front, side, std::nullopt);
+        }
+        case Phase::kReturning: {
+            // Fly back home in every direction known so far, this one included, then wait
+            // until it stays there.
+            const auto from_home_m = metres_from_home(move.axis, front, side);
+            const bool all_seen = front && (!with_side_ || side);
+            if (all_seen && from_home_m && std::abs(*from_home_m) <= params_.home_m) {
+                if (!home_since_s_) home_since_s_ = now_s;
+            } else {
+                home_since_s_.reset();
+            }
+            if (home_since_s_ && now_s - *home_since_s_ >= params_.home_still_s) {
+                ++index_;
+                if (index_ == moves_.size()) {
+                    finish();
+                    return {};
+                }
+                begin_move(now_s, *front, side);
+                return hold_known(front, side, moves_[index_].axis);
+            }
+            if (in_phase_s >= params_.return_timeout_s) {
+                fail(std::format("it did not get back home after the {} move",
+                                 direction_name(static_cast<int>(move.axis), move.sign)));
+                return {};
+            }
+            return hold_known(front, side, std::nullopt);
+        }
     }
-    // Settling: wait, then measure as soon as every sensor it needs sees the marker.
-    if (in_phase_s < params_.settle_s) return {};
-    if (!front || (with_side_ && !side)) {
-        if (in_phase_s >= params_.settle_s + params_.wait_s)
-            fail(std::format("a sensor lost the marker after the {} move",
-                             axis_name(static_cast<int>(move.axis))));
-        return {};
-    }
-    if (!measure(*front, side)) return {};
-    ++index_;
-    if (index_ == moves_.size()) {
-        finish();
-        return {};
-    }
-    begin_move(now_s, *front, side);
     return {};
 }
 
 bool Calibrator::measure(const PixelOffset& front, const std::optional<PixelOffset>& side) {
     const Move& move = moves_[index_];
+    const int axis = static_cast<int>(move.axis);
     const double commanded_m = move.sign * params_.speed_mps * params_.move_s;
     const double front_dx = front.x_px - front_before_.x_px;
     const double front_dy = front.y_px - front_before_.y_px;
@@ -143,22 +213,18 @@ bool Calibrator::measure(const PixelOffset& front, const std::optional<PixelOffs
     // Which picture direction shows this move (along), and which should barely change (across).
     double along_px = 0.0;
     double across_px = 0.0;
-    std::vector<double>* samples = nullptr;
     switch (move.axis) {
         case Axis::kRight:  // the front sensor sees right as x
             along_px = front_dx;
             across_px = front_dy;
-            samples = &right_px_per_m_;
             break;
         case Axis::kUp:  // and up as y
             along_px = front_dy;
             across_px = front_dx;
-            samples = &up_px_per_m_;
             break;
         case Axis::kForward:  // the side sensor sees forward as x
             along_px = side_dx;
             across_px = side_dy;
-            samples = &forward_px_per_m_;
             break;
     }
     const auto scale = measure_scale(commanded_m, along_px, across_px, params_.check);
@@ -169,38 +235,39 @@ bool Calibrator::measure(const PixelOffset& front, const std::optional<PixelOffs
         fail(
             std::format("the {} move did not show up as expected: {:.0f} px along, {:.0f} px "
                         "across{}",
-                        axis_name(static_cast<int>(move.axis)), along_px, across_px,
+                        direction_name(axis, move.sign), along_px, across_px,
                         went_sideways ? ", and the front sensor saw it go sideways" : ""));
         return false;
     }
-    samples->push_back(scale->px_per_m);
+    samples_[axis].push_back(scale->px_per_m);
     // The side sensor sees up as y too: a second opinion on the height while holding.
     if (move.axis == Axis::kUp && side) {
         const auto side_up = measure_scale(commanded_m, side_dy, side_dx, params_.check);
-        if (side_up) side_up_px_per_m_.push_back(side_up->px_per_m);
+        if (side_up) side_up_samples_.push_back(side_up->px_per_m);
+    }
+    if (samples_[axis].size() == 1) {
+        scale_[axis] = scale->px_per_m;  // first estimate: enough to fly back home
+        return true;
+    }
+    // Both moves done: they must agree.
+    scale_[axis] = agreed(samples_[axis], params_.max_spread);
+    if (!scale_[axis]) {
+        fail(std::format("{} and {} measured too differently ({:.0f} and {:.0f} px/m)",
+                         direction_name(axis, 1.0), direction_name(axis, -1.0),
+                         std::abs(samples_[axis][0]), std::abs(samples_[axis][1])));
+        return false;
     }
     return true;
 }
 
 void Calibrator::finish() {
     running_ = false;
-    const auto right = agreed(right_px_per_m_, params_.max_spread);
-    const auto up = agreed(up_px_per_m_, params_.max_spread);
-    if (!right || !up) {
-        failure_ = "the moves of one direction measured too differently (drift or a wrong spot)";
-        return;
-    }
-    Calibration calibration{.right = {*right}, .up = {*up}};
+    Calibration calibration{.right = {*scale_[0]}, .up = {*scale_[1]}};
     if (with_side_) {
-        const auto forward = agreed(forward_px_per_m_, params_.max_spread);
-        if (!forward) {
-            failure_ = "the forward moves measured too differently (drift or a wrong spot)";
-            return;
-        }
-        calibration.forward = AxisScale{*forward};
-        // Only as a second opinion when every up move showed it clearly and alike.
-        if (side_up_px_per_m_.size() == up_px_per_m_.size()) {
-            const auto side_up = agreed(side_up_px_per_m_, params_.max_spread);
+        calibration.forward = AxisScale{*scale_[2]};
+        // Only as a second opinion when both up and down showed it clearly and alike.
+        if (side_up_samples_.size() == 2) {
+            const auto side_up = agreed(side_up_samples_, params_.max_spread);
             if (side_up) calibration.side_up = AxisScale{*side_up};
         }
     }
@@ -215,10 +282,10 @@ void Calibrator::fail(std::string why) {
 std::string Calibrator::step() const {
     if (!running_) return "done";
     const Move& move = moves_[index_];
-    const int per_axis = 2 * params_.rounds;
-    return std::format("{} {}, move {} of {}, {}", axis_name(static_cast<int>(move.axis)),
-                       move.sign > 0 ? "out" : "back", index_ % per_axis + 1, per_axis,
-                       moving_ ? "moving" : "settling");
+    const char* phase = phase_ == Phase::kMoving     ? "moving"
+                        : phase_ == Phase::kSettling ? "measuring"
+                                                     : "back to home";
+    return std::format("{}: {}", direction_name(static_cast<int>(move.axis), move.sign), phase);
 }
 
 }  // namespace lpd

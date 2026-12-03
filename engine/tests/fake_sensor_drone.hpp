@@ -20,7 +20,8 @@ struct FakeSensorDrone {
     double right_m = 0.0;
     double up_m = 0.0;
     double forward_m = 0.0;
-    double right_response = 1.0;  // 0: ignores right commands
+    double right_response = 1.0;   // 0: ignores right commands
+    double drift_right_mps = 0.0;  // the air pushing it, whatever it is told
 
     lpd::PixelOffset front() const { return {right_m * right_px_per_m, up_m * up_px_per_m}; }
     lpd::PixelOffset side() const {
@@ -28,7 +29,7 @@ struct FakeSensorDrone {
     }
 
     void fly(const lpd::HoldCommand& command, double dt_s) {
-        right_m += command.right_mps * right_response * dt_s;
+        right_m += (command.right_mps * right_response + drift_right_mps) * dt_s;
         up_m += command.up_mps * dt_s;
         forward_m += command.forward_mps * dt_s;
     }

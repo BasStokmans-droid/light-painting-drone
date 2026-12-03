@@ -27,23 +27,29 @@ std::optional<Calibration> calibration_from_text(std::string_view text);
 
 struct CalibrationParams {
     double speed_mps = 0.15;
-    double move_s = 2.0;      // 0.15 m/s for 2 s: about 30 cm
-    double settle_s = 2.0;    // so the drone has stopped before we measure
-    double wait_s = 2.0;      // after settling, how long to wait for a lost marker to come back
-    int rounds = 2;           // each direction there and back, this many times
-    double max_spread = 0.3;  // every measurement within 30% of their average
+    double move_s = 2.0;        // 0.15 m/s for 2 s: about 30 cm
+    double settle_s = 2.0;      // so the drone has stopped before we measure
+    double wait_s = 2.0;        // after settling, how long to wait for a lost marker to come back
+    double home_m = 0.05;       // back home: this close in the direction just measured...
+    double home_still_s = 1.0;  // ...for this long
+    double return_timeout_s = 10.0;  // not back home by then: something is wrong, stop
+    double max_spread = 0.3;         // the two moves of a direction within 30% of their average
     NudgeCheck check;
+    HoldParams hold;  // for flying back home and holding the directions already measured
 };
 
-// The calibration flight: right and back, up and back, and with a side sensor forward and back,
-// each `rounds` times, stopping after every move to measure how far the marker moved in each
-// sensor. Going there and back keeps the drone near home and cancels most of the drift.
+// The calibration flight, always from home: right, back home, left, back home; up, back home,
+// down, back home; and with a side sensor forward, back home, backward, back home. After every
+// move it stops and measures how far the marker moved in each sensor. The first move of a
+// direction gives a first estimate, enough to fly back home; the two moves of a direction must
+// agree, and their average cancels a steady drift. Directions already measured are held at home
+// the whole time, so the drone can't wander off in them.
 // It never talks to the drone itself: update() returns the speeds to send.
 class Calibrator {
   public:
     Calibrator(const CalibrationParams& params, bool with_side);
 
-    // Starts from the marker's offsets now. Returns false if a sensor it needs can't see it.
+    // Starts at home. Returns false if a sensor it needs can't see the marker.
     bool start(double now_s, const std::optional<PixelOffset>& front,
                const std::optional<PixelOffset>& side);
     HoldCommand update(double now_s, const std::optional<PixelOffset>& front,
@@ -53,18 +59,27 @@ class Calibrator {
     // After it stops: the calibration, or nothing and failure() says why.
     const std::optional<Calibration>& result() const { return result_; }
     const std::string& failure() const { return failure_; }
-    // What it is doing now, for the screen: "up, move 3 of 4, settling".
+    // What it is doing now, for the screen: "left: back to home".
     std::string step() const;
 
   private:
     enum class Axis { kRight, kUp, kForward };
+    enum class Phase { kMoving, kSettling, kReturning };
     struct Move {
         Axis axis;
-        double sign;  // +1 right, up or forward; -1 back
+        double sign;  // +1 right, up or forward; -1 left, down or backward
     };
 
     void begin_move(double now_s, const PixelOffset& front, const std::optional<PixelOffset>& side);
     bool measure(const PixelOffset& front, const std::optional<PixelOffset>& side);
+    // Steers back to home in every direction measured so far (and this one, from its first
+    // estimate), except `free_axis`, which is being moved or measured. Zero where the marker is
+    // not in view.
+    HoldCommand hold_known(const std::optional<PixelOffset>& front,
+                           const std::optional<PixelOffset>& side,
+                           std::optional<Axis> free_axis) const;
+    std::optional<double> metres_from_home(Axis axis, const std::optional<PixelOffset>& front,
+                                           const std::optional<PixelOffset>& side) const;
     void finish();
     void fail(std::string why);
 
@@ -73,14 +88,16 @@ class Calibrator {
     std::vector<Move> moves_;
     std::size_t index_ = 0;
     bool running_ = false;
-    bool moving_ = false;
+    Phase phase_ = Phase::kMoving;
     double phase_start_s_ = 0.0;
+    std::optional<double> home_since_s_;  // returning: close to home since then
     PixelOffset front_before_;
     std::optional<PixelOffset> side_before_;
-    std::vector<double> right_px_per_m_;
-    std::vector<double> up_px_per_m_;
-    std::vector<double> forward_px_per_m_;
-    std::vector<double> side_up_px_per_m_;
+    // Per direction: its measurements so far, and its scale once known (first estimate after one
+    // move, the average after two).
+    std::vector<double> samples_[3];
+    std::optional<double> scale_[3];
+    std::vector<double> side_up_samples_;
     std::optional<Calibration> result_;
     std::string failure_;
 };

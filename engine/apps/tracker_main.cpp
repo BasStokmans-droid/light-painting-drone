@@ -20,10 +20,11 @@
 // is sent, the screen shows what would be.
 //
 // Flying (webcams or Rift): Space takes control and holds home (home is where the drone is, if H
-// did not set it), or hands back to the remote. C flies the calibration: out and back in every
-// direction, measuring how far the marker moves; after that it holds home again. Holding needs
-// a calibration, from C or from the file, so before the first one it only hovers. V flies one
-// upright circle around home, O one flat circle, X stops a circle; both end in holding.
+// did not set it), or hands back to the remote. C flies the calibration, always from home:
+// right, home, left, home, then up and down, then forward and backward, measuring each move;
+// after that it holds home again. Holding needs a calibration, from C or from the file, so
+// before the first one it only hovers. V flies one upright circle around home, O one flat
+// circle, X stops a circle; both end in holding.
 // It never steers on a marker that jumped farther than the drone can move, that is more than
 // 80 cm from home, or whose height the two sensors disagree on: those directions hover.
 //
@@ -330,6 +331,16 @@ class Flight {
     }
     const std::string& caution() const { return session_.caution(); }
 
+    // The calibration result for the screen, for a while after it ends.
+    struct Notice {
+        std::string text;
+        bool good = false;
+        double until_s = -1.0;
+    };
+    const Notice* notice(double now_s) const {
+        return now_s < notice_.until_s ? &notice_ : nullptr;
+    }
+
     // Takes control and holds home, or only hovers without a calibration.
     void take_control() {
         session_.take_control();
@@ -362,7 +373,8 @@ class Flight {
             return;
         }
         shown_stage_ = session_.stage();
-        std::cout << "Calibrating: 30 cm out and back in each direction, twice, about 50 s. "
+        std::cout << "Calibrating from home: right, left, up, down, forward, backward, 30 cm "
+                     "each and back home in between, about a minute. "
                      "Space hands back to the remote at any moment.\n";
     }
 
@@ -408,7 +420,7 @@ class Flight {
         if (!in_control_) return {};
         const lpd::HoldCommand command = session_.update(now_s, front, side);
         if (bridge_) bridge_->send_speed(command.right_mps, command.forward_mps, command.up_mps);
-        if (session_.stage() != shown_stage_) report_new_stage();
+        if (session_.stage() != shown_stage_) report_new_stage(now_s);
         return command;
     }
 
@@ -448,17 +460,21 @@ class Flight {
         return text;
     }
 
-    void report_new_stage() {
+    void report_new_stage(double now_s) {
         const lpd::HoldStage before = shown_stage_;
         shown_stage_ = session_.stage();
         if (before == lpd::HoldStage::kCalibrating) {
             const auto& calibrator = session_.calibrator();
+            constexpr double kNoticeTime_s = 15.0;
             if (calibrator.result()) {
-                std::cout << "Calibrated: " << describe(*calibrator.result()) << "\n";
+                notice_ = {"Calibrated: " + describe(*calibrator.result()), true,
+                           now_s + kNoticeTime_s};
                 save_calibration(*calibrator.result());
             } else {
-                std::cout << "Calibration refused: " << calibrator.failure() << ".\n";
+                notice_ = {"Calibration refused: " + calibrator.failure(), false,
+                           now_s + kNoticeTime_s};
             }
+            std::cout << notice_.text << "\n";
         }
         if (before == lpd::HoldStage::kCircling)
             std::cout << "Circle over (lap done, X, or a sensor not trusted).\n";
@@ -470,6 +486,7 @@ class Flight {
     std::string calibration_path_;
     bool in_control_ = false;
     lpd::HoldStage shown_stage_ = lpd::HoldStage::kHovering;
+    Notice notice_;
 };
 
 // One camera's columns: found, x_px, y_px, home_set, offset_x_px, offset_y_px.
@@ -918,7 +935,7 @@ int run_rift(const Options& options) {
     const auto run_start = Clock::now();
     double next_report_s = 1.0;
     int rounds = 0;
-    cv::Mat canvas(540, 1280, CV_8UC3);
+    cv::Mat canvas(570, 1280, CV_8UC3);
     while (!g_stop_requested) {
         const double now_s = seconds_since(run_start);
         // Everything rift_view sent since the last round; the newest report per sensor counts.
@@ -972,6 +989,10 @@ int run_rift(const Options& options) {
             if (!flight->caution().empty())
                 cv::putText(canvas, flight->caution(), {10, 532}, cv::FONT_HERSHEY_SIMPLEX, 0.6,
                             {0, 0, 255}, 2);
+            // Green when calibrated, red when refused, for 15 s.
+            if (const auto* notice = flight->notice(now_s))
+                cv::putText(canvas, notice->text, {10, 560}, cv::FONT_HERSHEY_SIMPLEX, 0.6,
+                            notice->good ? cv::Scalar{0, 220, 0} : cv::Scalar{0, 0, 255}, 2);
         }
         cv::imshow(kRiftWindowName, canvas);
         // Also paces the loop: about 50 rounds a second, close to the sensors' 46 frames.

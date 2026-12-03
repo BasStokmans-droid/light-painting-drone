@@ -353,3 +353,23 @@ Changes after this flight, tests only, not flown yet:
   80 cm from home; and if the two sensors disagree on the height by more than 15 cm, neither is trusted. In each
   case those directions hover. The positions from the climb are now tests. 126 automated tests pass.
 - The root cause, what the front sensor jumped to, is not known yet.
+
+## 2026-12-03, late: the first calibration was refused, and a better order
+
+The first try of C. The calibration flew its full 50 s and was then refused, so nothing was saved and the drone
+only hovered afterwards, drifting away. Before C it had also only hovered: with no calibration yet, the code sent
+zero speed and the drone held itself.
+
+Why it was refused: nothing held the drone between the moves, and it drifted about 1 m backward and 45 cm to the
+left during the calibration. That drift made every move to the left look bigger than every move to the right (75
+and 119 px against about 122 px), and the check wanted all four within 30% of their average. The moves themselves
+were good: paired, out with back, the drift cancels and the rounds agree (right 332 and 402 px/m, up 261 and 239,
+forward 344 and 350). The front sensor also lost the marker twice for 2 to 3 s while the drone moved left, as in
+the flight before.
+
+The new order, from an idea while flying: always start from home. Right, back home, left, back home; up, back home,
+down, back home; forward, back home, backward, back home. The first move of a direction is enough to fly back home
+(even 20% off, the drone still gets there, only faster or slower). The two moves of a direction must agree, and their
+average cancels a steady drift. Directions already measured are held at home the whole time. The result is shown on
+screen, green when calibrated, red with the reason when refused. 128 automated tests pass, including a drone pushed
+by a steady 2 cm/s drift and one that stops answering on the way home. Not flown yet.
