@@ -392,7 +392,9 @@ gaps of up to 12 s. Comparing each gap with what the jump check allowed:
   trusted spot faster than the allowance grew (30 px/s, about 10 cm/s), so it kept refusing. Worse, after one 12 s
   gap it accepted a spot 350 px away and remembered it as the drone. The fence refused that spot, but the jump check
   had already moved there, and refused the real marker for another 11 s.
-- The other 9 were most likely lost in rift_view itself, before the tracker; the log can't tell for sure. A likely  reason: the follower drops a marker that stays bright through 3 expected blinks, as a lamp would, and ignores  that place for 5 s. Several gaps lasted 1 to 5 s.
+- The other 9 were most likely lost in rift_view itself, before the tracker; the log can't tell for sure. A likely
+  reason: the follower drops a marker that stays bright through 3 expected blinks, as a lamp would, and ignores
+  that place for 5 s. Several gaps lasted 1 to 5 s.
 
 Changes after this flight, tests only, not flown yet:
 - The height check allows for perspective: 10 cm, plus 25 cm for every metre from home sideways or forward.
