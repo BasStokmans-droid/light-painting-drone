@@ -235,7 +235,8 @@ sensor from different distances (full output: `pictures/2026-11-19-remote-test.t
 
 ### 2026-12-03: more patience with a confirmed marker
 
-- In the flights of 2026-12-03 the front sensor's marker was lost in rift_view itself several times, for 1 to 5 s.
+- In the flights of 2026-12-03 the front sensor's marker was most likely lost in rift_view itself several times, for 1
+  to 5 s (the tracker's log can't tell for sure).
   The cause is not proven (nothing logged why), but it fits the lamp rule: bright through 3 expected blinks, so
   dropped and its place skipped for 5 s. A blink can be missed for other reasons, like a lost picture or the
   drone's own infrared next to the marker.
@@ -246,6 +247,7 @@ sensor from different distances (full output: `pictures/2026-11-19-remote-test.t
   Checks only, not tried on the sensors yet.
 - Not done: blinking faster. The sensors take about 46 pictures a second; a light blinking faster than that looks
   steadily on to them, and the blink is what tells the marker apart.
+- The live view now prints, once a second per sensor, how often the marker was lost and how often as a lamp.
 
 ### The marker, to build
 

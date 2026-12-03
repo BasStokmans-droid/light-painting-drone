@@ -381,9 +381,10 @@ int main(int argc, char** argv) {
                         const rift::SensorStream& s = *viewer.streams[i];
                         std::printf(
                             "%5.1f s  %s: %.0f fps, %d frames, %d short, %d USB errors, "
-                            "%d transfers running\n",
+                            "%d transfers running, marker lost %d times (%d as a lamp)\n",
                             now_s, s.serial().c_str(), panel.fps, frames, s.short_frames(),
-                            s.transfer_errors(), s.transfers_running());
+                            s.transfer_errors(), s.transfers_running(),
+                            panel.tracker.state().losses, panel.tracker.state().rejected);
                     }
                     std::fflush(stdout);
                     last_count = now;

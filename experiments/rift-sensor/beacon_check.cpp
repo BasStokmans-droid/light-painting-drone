@@ -108,6 +108,8 @@ bool follow(const FollowCase& c) {
     double worst_seen = 0.0;
     double worst_dark = 0.0;
     double slowest_frame_ms = 0.0;
+    int unconfirmed = 0;  // pictures followed but not confirmed, after it was confirmed once
+    bool was_confirmed = false;
     for (int i = 0; i < 8 * 36; ++i) {
         const double t = i / 36.0 + noise.next(3) / 1000.0;
         // Turning speed: 0, then rising evenly to half a circle per second over 1 s, then steady.
@@ -136,6 +138,8 @@ bool follow(const FollowCase& c) {
                         static_cast<int>(std::fmod(t + 10.0, 0.25) >= 0.05), mx, my,
                         static_cast<int>(s.status), s.x, s.y, s.contrast);
         if (s.status == rift::MarkerStatus::searching) continue;
+        if (s.confirmed) was_confirmed = true;
+        if (was_confirmed && !s.confirmed) ++unconfirmed;
         if (found_at < 0.0) found_at = t;
         const double miss = std::hypot(s.x - mx, s.y - my);
         if (s.status == rift::MarkerStatus::seen) {
@@ -148,14 +152,16 @@ bool follow(const FollowCase& c) {
     }
     const int losses = tracker.state().losses;
     const bool confirmed = tracker.state().confirmed;
-    const bool ok = c.marker_brightness == 0 ? found_at < 0.0
-                                             : found_at >= 0.0 && found_at < 2.0 && losses == 0 &&
-                                                   confirmed && worst_seen <= 6.0;
+    const bool ok = c.marker_brightness == 0
+                        ? found_at < 0.0
+                        : found_at >= 0.0 && found_at < 2.0 && losses == 0 && confirmed &&
+                              worst_seen <= 6.0 && unconfirmed == 0;
     std::printf(
         "%-38s %s: found at %.2f s, lost %d times, %sconfirmed, %d seen (off by %.1f px at most), "
-        "%d dark (prediction off by %.1f px at most), slowest picture %.1f ms\n",
+        "%d dark (prediction off by %.1f px at most), %d unconfirmed after confirming, slowest "
+        "picture %.1f ms\n",
         c.name, ok ? "OK  " : "FAIL", found_at, losses, confirmed ? "" : "not ", seen, worst_seen,
-        dark, worst_dark, slowest_frame_ms);
+        dark, worst_dark, unconfirmed, slowest_frame_ms);
     return ok;
 }
 
@@ -216,6 +222,7 @@ bool missed_blinks(int missed_in_a_row, bool keep) {
     std::vector<unsigned char> frame(rift::kFrameSize);
     bool confirmed_at_4s = false;
     double dropped_at = -1.0;
+    int unconfirmed = 0;  // pictures after 4 s in which it was not confirmed
     for (int i = 0; i < 10 * 36; ++i) {
         const double t = i / 36.0 + noise.next(3) / 1000.0;
         for (auto& p : frame) p = static_cast<unsigned char>(17 + noise.next(2));
@@ -225,18 +232,21 @@ bool missed_blinks(int missed_in_a_row, bool keep) {
         if (blink_hidden || std::fmod(t + 10.0, 0.25) >= 0.05)
             add_disc(frame, kMarkerX, kMarkerY, 8.0, 30);
         tracker.add_frame(frame, t);
-        if (t < 4.0) confirmed_at_4s = tracker.state().confirmed;
+        if (t < 4.0)
+            confirmed_at_4s = tracker.state().confirmed;
+        else if (!tracker.state().confirmed)
+            ++unconfirmed;
         if (dropped_at < 0.0 && tracker.state().losses > 0) dropped_at = t;
     }
     const rift::MarkerState& s = tracker.state();
-    const bool ok = confirmed_at_4s &&
-                    (keep ? s.losses == 0 && s.confirmed : dropped_at > 4.0 && dropped_at < 7.5);
+    const bool ok = confirmed_at_4s && (keep ? s.losses == 0 && unconfirmed == 0
+                                             : dropped_at > 4.0 && dropped_at < 7.5);
     std::printf(
-        "%-46s %s: lost %d times (first at %.2f s), %sconfirmed at the end\n",
+        "%-46s %s: lost %d times (first at %.2f s), %d pictures unconfirmed after 4 s\n",
         keep ? std::format("{} of every {} blinks missed", missed_in_a_row, missed_in_a_row + 1)
                    .c_str()
              : "never blinks again from 4 s",
-        ok ? "OK  " : "FAIL", s.losses, dropped_at, s.confirmed ? "" : "not ");
+        ok ? "OK  " : "FAIL", s.losses, dropped_at, unconfirmed);
     return ok;
 }
 
