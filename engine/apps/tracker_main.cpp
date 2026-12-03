@@ -14,6 +14,7 @@
 // With --rift, the positions come from rift_view (--send PORT), which follows the blinking IR
 // marker in two Oculus Rift sensors: the front one ("QQ" in its serial number unless
 // --rift-front says otherwise) faces the drone, the side one ("EE") looks from the side.
+// --rift-side none flies on the front sensor alone: no forward nudge, no flat circle.
 // The keys are the same as with webcams, plus V for one upright circle around home, O for one
 // flat circle, and X to stop a circle and hold home. --dry-run goes through the same steps
 // without a drone: nothing is sent, the screen shows what would be.
@@ -754,6 +755,7 @@ std::optional<lpd::LedDetection> rift_marker(const RiftView& view, double now_s)
 
 // What a sensor's report says, in a few words, for the screen and the console.
 std::string rift_status(const RiftView& view, double now_s) {
+    if (view.name == "none") return "not used";
     if (!view.latest || now_s - view.received_s > kRiftFresh_s) return "no reports";
     if (view.latest->searching) return "searching";
     if (!view.latest->confirmed) return "checking the blink";
@@ -825,9 +827,11 @@ int run_rift(const Options& options) {
     }
     RiftView front{.name = options.rift_front};
     RiftView side{.name = options.rift_side};
-    // Both sensors are always there with --rift, so the nudges include forward.
+    // With a side sensor the nudges include forward. Without one ("none", which no serial number
+    // contains), only right and up: enough for the upright circle.
+    const bool with_side = options.rift_side != "none";
     std::optional<Flight> flight;
-    if (!options.bridge.empty() || options.dry_run) flight.emplace(options.bridge, true);
+    if (!options.bridge.empty() || options.dry_run) flight.emplace(options.bridge, with_side);
     std::cout << "Listening for rift_view on port " << options.rift_port
               << ". Start it with --send " << options.rift_port << ".\n";
 
@@ -903,11 +907,11 @@ int run_rift(const Options& options) {
                 flight->take_control();
         }
         if ((key == 'n' || key == 'N') && flight) {
-            if (flight->in_control() && front_offset && side_offset)
+            if (flight->in_control() && front_offset && (side_offset || !with_side))
                 flight->start_nudge(now_s, *front_offset);
             else
                 std::cout << "To nudge: set home with H, take control with Space, marker green in "
-                             "both sensors.\n";
+                          << (with_side ? "both sensors" : "the front sensor") << ".\n";
         }
         if ((key == 'v' || key == 'V') && flight)
             flight->start_circle(now_s, lpd::CirclePlane::kVertical);

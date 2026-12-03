@@ -315,14 +315,12 @@ about 9 cm/s, and falls again over 4 s, so the drone is never asked for a jump. 
 and ends there. Each direction flies the circle point's own speed plus a correction toward where that point is
 now. If a sensor the circle needs loses the marker, the circle stops and the drone holds home. `--dry-run` goes
 through all the steps without a drone.
+`--rift-side none` flies on the front sensor alone: right and up only, enough for the upright circle.
 
 Tested: 118 automated tests pass, including the circle (it ends at home, no speed jumps, never faster than the top
 speed) and the circling stage. On the bench, `rift_view` and the tracker talked to each other: the tracker received
-the front sensor's reports. Not tested: the marker was not in view during that check, so nothing was steered, and
-nothing has flown.
+the front sensor's reports. Those stayed "searching" for the whole 15 s check, never a confirmed marker; why was not
+checked. So nothing has been steered on a Rift sensor yet, and nothing has flown.
 
-What went wrong:
-- The side sensor (EE) came up at USB 2 speed after the sensors were moved to the drone setup, and at that speed it
-  can't be opened. It needs a USB 3 port, plugged in fully.
-- My test script cut `rift_view` off after its first lines of output, which also made the next start fail its
-  stream setup. Run as a separate process, it worked.
+What went wrong: after the sensors were moved for the drone setup, the side sensor (EE) came up at USB 2 speed and
+could not be opened. Not yet checked whether a USB 3 port fixes it.
