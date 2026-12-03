@@ -32,6 +32,7 @@ control: that is the next test.
 | Moving the drone from code | Works on hardware | 8 nudges right, each seen by the camera as a sideways move in the same direction; the distance in centimetres is not measured yet |
 | Holding the drone at home with the camera, sideways | Works on hardware, indoors | Back within 20 px of home 1.3 to 1.8 s after each nudge; then held within -21 to +29 px, longest 39 s. Without the hold it drifted up to 400 px |
 | Second camera from the side | Works by hand, LED only | Both cameras at 30 fps; the side camera saw the LED in 31% of frames, so it needs another marker |
+| Circle around home, upright and flat, on the two Rift sensors | Built, tests only | 118 automated tests pass, a dry run received the sensor reports; not flown |
 | Camera calibration, up/down and forward/back hold, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |
 
 ## How the system works

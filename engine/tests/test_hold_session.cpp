@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <numbers>
+
 #include "lpd/hold_session.hpp"
 
 namespace {
@@ -140,4 +142,79 @@ TEST(HoldSession, LosingTheSideViewOnlyStopsForwardAndBack) {
     const auto command = session.update(12.1, lpd::PixelOffset{-115.0, -87.0}, std::nullopt);
     EXPECT_EQ(command.forward_mps, 0.0);
     EXPECT_LT(command.right_mps, 0.0);  // the front camera still sees it, so it still steers
+}
+
+namespace {
+
+// A session holding home with the front camera only, from 8 s on: right is -400 px/m, up is
+// -300 px/m.
+lpd::HoldSession holding_front_only() {
+    lpd::HoldSession session;
+    nudge_right(session);
+    session.update(6.0, lpd::PixelOffset{-120.0, 3.0});
+    session.update(8.0, lpd::PixelOffset{-118.0, -87.0});
+    return session;
+}
+
+}  // namespace
+
+TEST(HoldSession, CirclesOnlyFromHolding) {
+    lpd::HoldSession session;
+    EXPECT_FALSE(session.start_circle(0.0, lpd::CirclePlane::kVertical));
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kHovering);
+}
+
+TEST(HoldSession, FollowsAnUprightCircle) {
+    auto session = holding_front_only();
+    ASSERT_TRUE(session.start_circle(10.0, lpd::CirclePlane::kVertical));
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kCircling);
+    // 7 s in, the point is a quarter of the way round: 30 cm left and 30 cm up, moving left at
+    // full speed. The drone is exactly there (left is +x and up is -y in the picture), so it only
+    // needs the point's own speed.
+    const auto command = session.update(17.0, lpd::PixelOffset{120.0, -90.0});
+    EXPECT_NEAR(command.right_mps, -0.3 * 2.0 * std::numbers::pi / 20.0, 1e-9);
+    EXPECT_NEAR(command.up_mps, 0.0, 1e-9);
+    EXPECT_EQ(command.forward_mps, 0.0);
+}
+
+TEST(HoldSession, AFlatCircleNeedsTheSideCamera) {
+    auto session = holding_front_only();
+    EXPECT_FALSE(session.start_circle(10.0, lpd::CirclePlane::kHorizontal));
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kHolding);
+}
+
+TEST(HoldSession, FollowsAFlatCircleWithTheSideCamera) {
+    auto session = after_right_and_up_with_side_camera();
+    nudge_forward(session, {-115.0, -87.0}, {-147.0, -58.0});
+    ASSERT_TRUE(session.start_circle(20.0, lpd::CirclePlane::kHorizontal));
+    // A quarter round: 30 cm left (120 px right in the front camera) and 30 cm forward (150 px
+    // left in the side camera), at home height.
+    const auto command =
+        session.update(27.0, lpd::PixelOffset{120.0, 0.0}, lpd::PixelOffset{-150.0, 0.0});
+    EXPECT_NEAR(command.right_mps, -0.3 * 2.0 * std::numbers::pi / 20.0, 1e-9);
+    EXPECT_NEAR(command.forward_mps, 0.0, 1e-9);
+    EXPECT_EQ(command.up_mps, 0.0);  // holding height
+}
+
+TEST(HoldSession, LosingTheLedStopsTheCircle) {
+    auto session = holding_front_only();
+    session.start_circle(10.0, lpd::CirclePlane::kVertical);
+    session.update(12.0, std::nullopt);
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kHolding);
+}
+
+TEST(HoldSession, HoldsAgainAfterOneLap) {
+    auto session = holding_front_only();
+    session.start_circle(10.0, lpd::CirclePlane::kVertical);
+    session.update(33.9, lpd::PixelOffset{});
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kCircling);
+    session.update(34.1, lpd::PixelOffset{});
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kHolding);
+}
+
+TEST(HoldSession, StopCircleHoldsHome) {
+    auto session = holding_front_only();
+    session.start_circle(10.0, lpd::CirclePlane::kVertical);
+    session.stop_circle();
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kHolding);
 }

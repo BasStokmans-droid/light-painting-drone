@@ -81,3 +81,18 @@ TEST(AxisHold, InSteadyWindItStopsShortOfHome) {
     EXPECT_NEAR(result.final_m, 0.0625, 0.01);
     EXPECT_GT(result.lowest_m, -0.03);
 }
+
+TEST(AxisHold, OnAMovingTargetItFliesTheTargetsSpeed) {
+    // The target is 10 cm right of home, moving right at 5 cm/s; the drone is right there
+    // (10 cm right shows as 40 px left).
+    EXPECT_NEAR(lpd::track_speed({}, {-400.0}, -40.0, 0.1, 0.05), 0.05, 1e-12);
+}
+
+TEST(AxisHold, BehindAMovingTargetItCatchesUp) {
+    // The drone is still at home, the target 10 cm right: target speed plus 8 cm/s correction.
+    EXPECT_NEAR(lpd::track_speed({}, {-400.0}, 0.0, 0.1, 0.05), 0.13, 1e-12);
+}
+
+TEST(AxisHold, TrackingNeverFasterThanTheLimit) {
+    EXPECT_NEAR(lpd::track_speed({}, {-400.0}, 0.0, 1.0, 0.1), 0.2, 1e-12);
+}

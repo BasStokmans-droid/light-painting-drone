@@ -10,6 +10,8 @@ add_library(lpd_core
     src/sim_drone.cpp
     src/controller.cpp
     src/axis_hold.cpp
+    src/circle_path.cpp
+    src/rift_message.cpp
     src/recording.cpp
 )
 target_include_directories(lpd_core PUBLIC include)
@@ -20,6 +22,7 @@ target_compile_definitions(lpd_core PRIVATE LPD_VERSION="${PROJECT_VERSION}")
 # Talking to hardware over the network (the ESP32 light now, the drone bridge later).
 add_library(lpd_net
     src/udp_sender.cpp
+    src/udp_receiver.cpp
     src/udp_led_link.cpp
 )
 target_link_libraries(lpd_net PUBLIC lpd_core PRIVATE lpd_warnings)

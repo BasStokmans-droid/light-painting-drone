@@ -77,23 +77,70 @@ HoldCommand HoldSession::update(double now_s, const std::optional<PixelOffset>& 
             enter(forward_scale_ ? HoldStage::kHolding : HoldStage::kRefused, now_s);
             return {};
         }
-        case HoldStage::kHolding: {
-            // Each direction steers on its own camera. LED lost in a camera: those directions
-            // get zero, hover rather than steer on old information.
-            HoldCommand command;
-            if (offset) {
-                command.right_mps = hold_speed(params_.hold, *right_scale_, offset->x_px);
-                command.up_mps = hold_speed(params_.hold, *up_scale_, offset->y_px);
-            }
-            if (forward_scale_ && side)
-                command.forward_mps = hold_speed(params_.hold, *forward_scale_, side->x_px);
-            return command;
-        }
+        case HoldStage::kHolding:
+            return hold(front, side);
+        case HoldStage::kCircling:
+            return circle(now_s, front, side);
         case HoldStage::kHovering:
         case HoldStage::kRefused:
             return {};
     }
     return {};
+}
+
+HoldCommand HoldSession::hold(const std::optional<PixelOffset>& front,
+                              const std::optional<PixelOffset>& side) const {
+    // Each direction steers on its own camera. LED lost in a camera: those directions get zero,
+    // hover rather than steer on old information.
+    HoldCommand command;
+    if (front) {
+        command.right_mps = hold_speed(params_.hold, *right_scale_, front->x_px);
+        command.up_mps = hold_speed(params_.hold, *up_scale_, front->y_px);
+    }
+    if (forward_scale_ && side)
+        command.forward_mps = hold_speed(params_.hold, *forward_scale_, side->x_px);
+    return command;
+}
+
+bool HoldSession::start_circle(double now_s, CirclePlane plane) {
+    if (stage_ != HoldStage::kHolding) return false;
+    if (plane == CirclePlane::kHorizontal && !forward_scale_) return false;
+    plane_ = plane;
+    enter(HoldStage::kCircling, now_s);
+    return true;
+}
+
+void HoldSession::stop_circle() {
+    if (stage_ == HoldStage::kCircling) stage_ = HoldStage::kHolding;
+}
+
+HoldCommand HoldSession::circle(double now_s, const std::optional<PixelOffset>& front,
+                                const std::optional<PixelOffset>& side) {
+    const bool flat = plane_ == CirclePlane::kHorizontal;
+    // Without the cameras this circle needs, we can't tell where on it the drone is: stop
+    // circling and hold home with what is still in view.
+    if (!front || (flat && !side)) {
+        stop_circle();
+        return hold(front, side);
+    }
+    const CirclePoint point = circle_point(params_.circle, now_s - stage_start_s_);
+    if (point.done) {
+        stop_circle();
+        return hold(front, side);
+    }
+
+    // Start from holding home in every direction, then let the circle's two directions follow
+    // the moving point instead.
+    HoldCommand command = hold(front, side);
+    command.right_mps =
+        track_speed(params_.hold, *right_scale_, front->x_px, point.first_m, point.first_mps);
+    if (flat)
+        command.forward_mps = track_speed(params_.hold, *forward_scale_, side->x_px, point.second_m,
+                                          point.second_mps);
+    else
+        command.up_mps =
+            track_speed(params_.hold, *up_scale_, front->y_px, point.second_m, point.second_mps);
+    return command;
 }
 
 }  // namespace lpd

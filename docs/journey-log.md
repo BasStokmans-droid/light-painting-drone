@@ -300,3 +300,29 @@ for auto. `lpd_tracker --reset-cameras` now asks Windows (DirectShow) for each c
 setting, and sets each one back, on auto wherever the camera can do auto: 10 settings on the FHD, 9 on the UGREEN.
 The tracker does the same at exit. Whether exposure is really on auto afterwards can't be read through OpenCV; that
 is checked by looking at the cameras in another app.
+
+## 2026-12-03: a circle around home, steered by the Rift sensors (not flown yet)
+
+The two Oculus Rift sensors now follow the blinking IR marker (see the `experiment/rift-sensor` branch). To fly on
+them, `rift_view --send PORT` reports the marker in every picture over UDP on this computer, and
+`lpd_tracker --rift PORT` steers on those reports instead of on the webcams. The front sensor (serial ending QQ)
+faces the drone, the side sensor (EE) looks from the side. Only a marker that is found, has proved it blinks, and
+was reported in the last 0.15 s may steer; anything else means hover in that direction.
+
+New in the flight steps: from holding home, V flies one upright circle (right and up) and O one flat circle (right
+and forward, which needs the side sensor). 30 cm radius, about 24 s per lap: the speed rises over 4 s, stays at
+about 9 cm/s, and falls again over 4 s, so the drone is never asked for a jump. Home is on the circle, so it starts
+and ends there. Each direction flies the circle point's own speed plus a correction toward where that point is
+now. If a sensor the circle needs loses the marker, the circle stops and the drone holds home. `--dry-run` goes
+through all the steps without a drone.
+
+Tested: 118 automated tests pass, including the circle (it ends at home, no speed jumps, never faster than the top
+speed) and the circling stage. On the bench, `rift_view` and the tracker talked to each other: the tracker received
+the front sensor's reports. Not tested: the marker was not in view during that check, so nothing was steered, and
+nothing has flown.
+
+What went wrong:
+- The side sensor (EE) came up at USB 2 speed after the sensors were moved to the drone setup, and at that speed it
+  can't be opened. It needs a USB 3 port, plugged in fully.
+- My test script cut `rift_view` off after its first lines of output, which also made the next start fail its
+  stream setup. Run as a separate process, it worked.

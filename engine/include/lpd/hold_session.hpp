@@ -3,6 +3,7 @@
 #include <optional>
 
 #include "lpd/axis_hold.hpp"
+#include "lpd/circle_path.hpp"
 #include "lpd/home_point.hpp"
 
 namespace lpd {
@@ -10,6 +11,7 @@ namespace lpd {
 // The steps of the flight test: hover, nudge right and let it settle, nudge up and let it settle,
 // with a side camera also nudge forward and let it settle, then hold home in every direction.
 // Each settle checks how the LED moved; refused means a check failed, so the drone only hovers.
+// From holding, the drone can fly one circle around home and then holds again.
 enum class HoldStage {
     kHovering,
     kNudgingRight,
@@ -19,6 +21,7 @@ enum class HoldStage {
     kNudgingForward,
     kSettlingForward,
     kHolding,
+    kCircling,
     kRefused
 };
 
@@ -36,6 +39,7 @@ struct HoldSessionParams {
     NudgeCheck check;
     HoldParams hold;
     bool with_forward = false;  // a side camera is there to see forward and back
+    CircleParams circle;
 };
 
 // Decides the drone's speeds for each camera frame. It never talks to the drone itself, so the
@@ -47,6 +51,12 @@ class HoldSession {
     // Starts the nudges. Takes the LED's offset from home now, to compare with after the nudge.
     void start_nudge(double now_s, const PixelOffset& offset);
     void hover() { stage_ = HoldStage::kHovering; }
+
+    // Starts one circle around home, only while holding. A flat circle needs the forward scale
+    // from the side camera. Returns whether it started. If a camera it needs loses the LED, the
+    // circle stops and the drone holds home again; it also holds again when the lap is done.
+    bool start_circle(double now_s, CirclePlane plane);
+    void stop_circle();
 
     // The speeds to send now, from the LED's offset from home in the front camera and, if there
     // is one, the side camera. Empty means not in view. Each direction only steers on its own
@@ -61,6 +71,10 @@ class HoldSession {
 
   private:
     void enter(HoldStage stage, double now_s);
+    HoldCommand hold(const std::optional<PixelOffset>& front,
+                     const std::optional<PixelOffset>& side) const;
+    HoldCommand circle(double now_s, const std::optional<PixelOffset>& front,
+                       const std::optional<PixelOffset>& side);
     double nudge_m() const { return params_.nudge_speed_mps * params_.nudge_time_s; }
 
     HoldSessionParams params_;
@@ -71,6 +85,7 @@ class HoldSession {
     std::optional<AxisScale> right_scale_;
     std::optional<AxisScale> up_scale_;
     std::optional<AxisScale> forward_scale_;
+    CirclePlane plane_ = CirclePlane::kVertical;
 };
 
 }  // namespace lpd
