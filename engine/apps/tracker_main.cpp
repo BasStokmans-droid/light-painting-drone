@@ -455,8 +455,7 @@ class Flight {
     }
 
     const char* refused(lpd::SensorTrust trust) const {
-        const bool checked = in_control_ && (session_.stage() == lpd::HoldStage::kHolding ||
-                                             session_.stage() == lpd::HoldStage::kCircling);
+        const bool checked = in_control_ && session_.stage() != lpd::HoldStage::kHovering;
         if (!checked || trust == lpd::SensorTrust::kTrusted || trust == lpd::SensorTrust::kLost)
             return nullptr;
         return lpd::trust_text(trust);

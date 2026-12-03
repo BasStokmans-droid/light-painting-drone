@@ -392,16 +392,15 @@ gaps of up to 12 s. Comparing each gap with what the jump check allowed:
   trusted spot faster than the allowance grew (30 px/s, about 10 cm/s), so it kept refusing. Worse, after one 12 s
   gap it accepted a spot 350 px away and remembered it as the drone. The fence refused that spot, but the jump check
   had already moved there, and refused the real marker for another 11 s.
-- The other 9 were lost in rift_view itself, before the tracker. The log does not say why. A likely reason: the
-  follower drops a marker that stays bright through 3 expected blinks, as a lamp would, and ignores that place for
-  5 s. Several gaps lasted 1 to 5 s.
+- The other 9 were most likely lost in rift_view itself, before the tracker; the log can't tell for sure. A likely  reason: the follower drops a marker that stays bright through 3 expected blinks, as a lamp would, and ignores  that place for 5 s. Several gaps lasted 1 to 5 s.
 
 Changes after this flight, tests only, not flown yet:
-- The height check allows for perspective: 15 cm, plus 30 cm for every metre from home sideways or forward.
+- The height check allows for perspective: 10 cm, plus 25 cm for every metre from home sideways or forward.
 - The jump check moved into the flight logic and only remembers a position that passed every check, so a wrong spot
   never becomes the place to compare with. Its allowance grows at 60 px/s (about 20 cm/s, the hold's top speed) up
-  to 150 px at most, however long it waits. It starts fresh whenever Space takes control, and it does not check
-  while the remote flies or during the calibration.
+  to 150 px at most, however long it waits. It starts fresh whenever Space takes control. It also checks during the
+  calibration, but not while the remote flies. If the drone drifts more than 150 px while not trusted, it stays
+  refused: hand back with Space and take control again with Space.
 - The screen and the log say why: per sensor (marker, searching, checking the blink, not trusted and why) and the
   caution text. When a circle ends, the reason stays on screen for 15 s: done, stopped with X, or which sensor
   stopped it.
@@ -413,4 +412,5 @@ Changes after this flight, tests only, not flown yet:
 - Blinking faster was considered and not done. The sensors take about 46 pictures a second; a light that blinks
   faster than that looks steadily on to them, and the blink is the only thing that tells the marker apart from
   lamps and the drone's own infrared.
-- 138 automated tests pass, and all rift_view checks.
+- rift_view prints once a second how often each sensor lost the marker and how often as a lamp.
+- 139 automated tests pass, and all rift_view checks.

@@ -45,8 +45,8 @@ struct HoldSessionParams {
     // The sensors disagree a little more the farther the drone is from home sideways or forward:
     // it is then closer to one sensor than at home, so that sensor sees its height bigger. In the
     // circles of 2026-12-03 that was up to 15 cm at 65 cm from home.
-    double height_disagreement_m = 0.15;
-    double height_disagreement_per_m = 0.3;  // added per metre from home, sideways or forward
+    double height_disagreement_m = 0.10;
+    double height_disagreement_per_m = 0.25;  // added per metre from home, sideways or forward
 };
 
 // Decides the drone's speeds for each frame. It never talks to the drone itself, so every step
@@ -98,9 +98,14 @@ class HoldSession {
     };
     Trusted trust(double now_s, const std::optional<PixelOffset>& front,
                   const std::optional<PixelOffset>& side);
-    // While nothing is checked (hovering, calibrating): the jump checks follow the marker.
-    void follow(double now_s, const std::optional<PixelOffset>& front,
-                const std::optional<PixelOffset>& side);
+    // This frame's markers, all trusted for now, and each sensor's verdict reset to match.
+    Trusted see(const std::optional<PixelOffset>& front, const std::optional<PixelOffset>& side);
+    // Refuses a marker: gone from this frame, with the reason.
+    void refuse(std::optional<PixelOffset>& offset, SensorTrust& verdict, SensorTrust why,
+                std::string text);
+    Trusted check_jumps(double now_s, Trusted seen);
+    // The positions the next frame's jump checks compare with.
+    void remember(double now_s, const Trusted& seen);
     HoldStage resting_stage() const {
         return calibration_ ? HoldStage::kHolding : HoldStage::kHovering;
     }

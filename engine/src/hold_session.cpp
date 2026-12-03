@@ -61,12 +61,15 @@ HoldCommand HoldSession::update(double now_s, const std::optional<PixelOffset>& 
     caution_.clear();
     switch (stage_) {
         case HoldStage::kHovering:
-            follow(now_s, front, side);
+            // Nothing steers, so nothing is checked: the jump checks only keep up with the marker.
+            remember(now_s, see(front, side));
             return {};
         case HoldStage::kCalibrating: {
-            // The calibration moves the drone on purpose and measures the raw positions.
-            follow(now_s, front, side);
-            const HoldCommand command = calibrator_.update(now_s, front, side);
+            // The calibration moves the drone on purpose and measures the raw positions, with only
+            // the jump check: no calibration yet for the fence and the height check.
+            const Trusted seen = check_jumps(now_s, see(front, side));
+            remember(now_s, seen);
+            const HoldCommand command = calibrator_.update(now_s, seen.front, seen.side);
             if (calibrator_.running()) return command;
             if (calibrator_.result()) calibration_ = calibrator_.result();
             stage_ = resting_stage();
@@ -80,27 +83,21 @@ HoldCommand HoldSession::update(double now_s, const std::optional<PixelOffset>& 
     return {};
 }
 
-void HoldSession::follow(double now_s, const std::optional<PixelOffset>& front,
-                         const std::optional<PixelOffset>& side) {
+HoldSession::Trusted HoldSession::see(const std::optional<PixelOffset>& front,
+                                      const std::optional<PixelOffset>& side) {
     front_trust_ = front ? SensorTrust::kTrusted : SensorTrust::kLost;
     side_trust_ = side ? SensorTrust::kTrusted : SensorTrust::kLost;
-    if (front) front_guard_.trust(now_s, front->x_px, front->y_px);
-    if (side) side_guard_.trust(now_s, side->x_px, side->y_px);
+    return {front, side};
 }
 
-HoldSession::Trusted HoldSession::trust(double now_s, const std::optional<PixelOffset>& front,
-                                        const std::optional<PixelOffset>& side) {
-    const Calibration& calibration = *calibration_;
-    Trusted seen{front, side};
-    front_trust_ = front ? SensorTrust::kTrusted : SensorTrust::kLost;
-    side_trust_ = side ? SensorTrust::kTrusted : SensorTrust::kLost;
-    const auto refuse = [this](std::optional<PixelOffset>& offset, SensorTrust& verdict,
-                               SensorTrust why, std::string text) {
-        offset.reset();
-        verdict = why;
-        caution_ = std::move(text);
-    };
+void HoldSession::refuse(std::optional<PixelOffset>& offset, SensorTrust& verdict, SensorTrust why,
+                         std::string text) {
+    offset.reset();
+    verdict = why;
+    caution_ = std::move(text);
+}
 
+HoldSession::Trusted HoldSession::check_jumps(double now_s, Trusted seen) {
     // A marker that jumped farther than the drone can move is probably another spot.
     if (seen.front && !front_guard_.plausible(now_s, seen.front->x_px, seen.front->y_px))
         refuse(seen.front, front_trust_, SensorTrust::kJumped,
@@ -108,6 +105,18 @@ HoldSession::Trusted HoldSession::trust(double now_s, const std::optional<PixelO
     if (seen.side && !side_guard_.plausible(now_s, seen.side->x_px, seen.side->y_px))
         refuse(seen.side, side_trust_, SensorTrust::kJumped,
                "side sensor: the marker jumped: not trusted");
+    return seen;
+}
+
+void HoldSession::remember(double now_s, const Trusted& seen) {
+    if (seen.front) front_guard_.trust(now_s, seen.front->x_px, seen.front->y_px);
+    if (seen.side) side_guard_.trust(now_s, seen.side->x_px, seen.side->y_px);
+}
+
+HoldSession::Trusted HoldSession::trust(double now_s, const std::optional<PixelOffset>& front,
+                                        const std::optional<PixelOffset>& side) {
+    const Calibration& calibration = *calibration_;
+    Trusted seen = check_jumps(now_s, see(front, side));
 
     double right_m = 0.0;
     double forward_m = 0.0;
@@ -143,8 +152,7 @@ HoldSession::Trusted HoldSession::trust(double now_s, const std::optional<PixelO
     }
 
     // Only what passed every check becomes the place the next frame is compared with.
-    if (seen.front) front_guard_.trust(now_s, seen.front->x_px, seen.front->y_px);
-    if (seen.side) side_guard_.trust(now_s, seen.side->x_px, seen.side->y_px);
+    remember(now_s, seen);
     return seen;
 }
 

@@ -34,7 +34,7 @@ control: that is the next test.
 | Second camera from the side | Works by hand, LED only | Both cameras at 30 fps; the side camera saw the LED in 31% of frames, so it needs another marker |
 | Circle around home, upright and flat, on the two Rift sensors | Half a circle on hardware, indoors | Both circles followed their path to within 5 to 8 cm for about 11 s, then the height check stopped them (a false alarm, see the journey log). The first try climbed about 1.5 m when the front sensor followed another spot |
 | Calibration flight (C) from home, hold from the moment the code takes over | Works on hardware, indoors | Calibrated in both sensors, then held home steadily |
-| Safety checks against a sensor following the wrong spot (jumps, fence, height) | Tried on hardware; changed since, tests only | In flight the height check wrongly stopped both circles (perspective) and the jump check refused the real marker for up to 12 s. Both fixed in tests; 138 automated tests pass; not flown yet |
+| Safety checks against a sensor following the wrong spot (jumps, fence, height) | Tried on hardware; changed since, tests only | In flight the height check wrongly stopped both circles (perspective) and the jump check refused the real marker for up to 12 s. Both fixed in tests; 139 automated tests pass; not flown yet |
 | Camera calibration, up/down and forward/back hold, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |
 
 ## How the system works

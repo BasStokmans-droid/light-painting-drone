@@ -241,3 +241,25 @@ TEST(HoldSession, HoldsADroneFlownAwayAt20CmPerSecond) {
         ASSERT_EQ(session.front_trust(), lpd::SensorTrust::kTrusted) << "at " << now_s << " s";
     }
 }
+
+TEST(HoldSession, TheCalibrationIgnoresAMarkerThatJumps) {
+    // Halfway through the calibration the front sensor jumps 100 px for a moment (another spot):
+    // the calibration does not see it, and still measures the right scales.
+    lpd::HoldSession session(lpd::HoldSessionParams{.with_side = true});
+    session.take_control();
+    test::FakeSensorDrone drone;
+    double now_s = 0.0;
+    ASSERT_TRUE(session.start_calibration(now_s, drone.front(), drone.side()));
+    bool saw_the_jump = false;
+    while (session.stage() == lpd::HoldStage::kCalibrating && now_s < 100.0) {
+        now_s += 0.02;
+        auto front = drone.front();
+        const bool jumped = now_s > 10.0 && now_s < 10.2;
+        if (jumped) front.x_px += 100.0;
+        drone.fly(session.update(now_s, front, drone.side()), 0.02);
+        if (jumped) saw_the_jump = session.front_trust() == lpd::SensorTrust::kJumped;
+    }
+    EXPECT_TRUE(saw_the_jump);
+    ASSERT_TRUE(session.calibration().has_value()) << session.calibrator().failure();
+    EXPECT_NEAR(session.calibration()->right.px_per_m, -200.0, 4.0);
+}
