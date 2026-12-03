@@ -163,3 +163,81 @@ TEST(HoldSession, StopCircleHoldsHome) {
     session.stop_circle();
     EXPECT_EQ(session.stage(), lpd::HoldStage::kHolding);
 }
+
+TEST(HoldSession, SaysWhyTheCircleEnded) {
+    auto session = holding();
+    session.start_circle(10.0, lpd::CirclePlane::kVertical);
+    session.update(12.0, std::nullopt, lpd::PixelOffset{});
+    EXPECT_EQ(session.circle_end(), "circle stopped: the front sensor lost the marker");
+    session.start_circle(20.0, lpd::CirclePlane::kVertical);
+    session.update(44.1, lpd::PixelOffset{}, lpd::PixelOffset{});
+    EXPECT_EQ(session.circle_end(), "circle done");
+    session.start_circle(50.0, lpd::CirclePlane::kVertical);
+    session.stop_circle();
+    EXPECT_EQ(session.circle_end(), "circle stopped with X");
+}
+
+TEST(HoldSession, AllowsForPerspectiveFarFromHome) {
+    // From the circles of 2026-12-03: 60 cm left of home, closer to the side sensor, the side
+    // sensor saw the drone 15 cm higher than the front sensor did. That is perspective.
+    auto session = holding();
+    session.update(0.0, lpd::PixelOffset{120.0, 0.0}, lpd::PixelOffset{0.0, -34.5});
+    EXPECT_TRUE(session.caution().empty());
+    EXPECT_EQ(session.front_trust(), lpd::SensorTrust::kTrusted);
+}
+
+TEST(HoldSession, RefusesAMarkerThatJumps) {
+    auto session = holding();
+    session.update(0.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+    // One frame later the front marker is 100 px away: 50 cm in 0.02 s.
+    const auto command = session.update(0.02, lpd::PixelOffset{100.0, 0.0}, lpd::PixelOffset{});
+    EXPECT_EQ(command.right_mps, 0.0);
+    EXPECT_EQ(session.front_trust(), lpd::SensorTrust::kJumped);
+    EXPECT_EQ(session.side_trust(), lpd::SensorTrust::kTrusted);
+    EXPECT_NE(session.caution().find("jumped"), std::string::npos);
+}
+
+TEST(HoldSession, FindsTheMarkerAgainAfterTheDroneDrifted) {
+    // The marker is lost for 2 s while the drone drifts right at 0.15 m/s (30 px/s): when it is
+    // seen again 60 px away, that is believable.
+    auto session = holding();
+    session.update(0.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+    session.update(1.0, std::nullopt, lpd::PixelOffset{});
+    const auto command = session.update(2.0, lpd::PixelOffset{-60.0, 0.0}, lpd::PixelOffset{});
+    EXPECT_EQ(session.front_trust(), lpd::SensorTrust::kTrusted);
+    EXPECT_LT(command.right_mps, 0.0);  // and it steers back
+}
+
+TEST(HoldSession, ASpotRefusedByAnotherCheckIsNotRemembered) {
+    // From the flight of 2026-12-03: the jump check accepted another spot, remembered it, and
+    // then refused the real marker for 10 s. Now a spot refused by the height check (here 25 cm
+    // below home in the front sensor only) is not remembered, and the real marker still counts.
+    auto session = holding();
+    session.update(0.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+    session.update(1.5, lpd::PixelOffset{0.0, 75.0}, lpd::PixelOffset{});
+    EXPECT_EQ(session.front_trust(), lpd::SensorTrust::kHeightDisagrees);
+    session.update(1.7, lpd::PixelOffset{0.0, 2.0}, lpd::PixelOffset{});
+    EXPECT_EQ(session.front_trust(), lpd::SensorTrust::kTrusted);
+}
+
+TEST(HoldSession, TakingControlStartsTheJumpCheckFresh) {
+    // The remote flew the drone 50 cm left while the code had handed back control.
+    auto session = holding();
+    session.update(0.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+    session.take_control();
+    session.update(0.5, lpd::PixelOffset{100.0, 0.0}, lpd::PixelOffset{});
+    EXPECT_EQ(session.front_trust(), lpd::SensorTrust::kTrusted);
+}
+
+TEST(HoldSession, HoldsADroneFlownAwayAt20CmPerSecond) {
+    // Pushed right at 0.2 m/s for 1 s (gusts, a slow reaction): every frame stays trusted.
+    auto session = holding();
+    test::FakeSensorDrone drone;
+    double now_s = 0.0;
+    for (int frame = 0; frame < 50; ++frame) {
+        now_s += 0.02;
+        drone.right_m += 0.2 * 0.02;
+        session.update(now_s, drone.front(), drone.side());
+        ASSERT_EQ(session.front_trust(), lpd::SensorTrust::kTrusted) << "at " << now_s << " s";
+    }
+}

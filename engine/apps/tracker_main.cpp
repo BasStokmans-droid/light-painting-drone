@@ -330,6 +330,10 @@ class Flight {
         return stage_name(session_.stage());
     }
     const std::string& caution() const { return session_.caution(); }
+    // Why the safety checks refused a sensor's marker this round, or nullptr if they didn't
+    // (or nothing was checked: not in control).
+    const char* refused_front() const { return refused(session_.front_trust()); }
+    const char* refused_side() const { return refused(session_.side_trust()); }
 
     // The calibration result for the screen, for a while after it ends.
     struct Notice {
@@ -450,6 +454,14 @@ class Flight {
         std::cout << (file ? "Saved to " : "Could not save to ") << calibration_path_ << "\n";
     }
 
+    const char* refused(lpd::SensorTrust trust) const {
+        const bool checked = in_control_ && (session_.stage() == lpd::HoldStage::kHolding ||
+                                             session_.stage() == lpd::HoldStage::kCircling);
+        if (!checked || trust == lpd::SensorTrust::kTrusted || trust == lpd::SensorTrust::kLost)
+            return nullptr;
+        return lpd::trust_text(trust);
+    }
+
     static std::string describe(const lpd::Calibration& calibration) {
         std::string text = std::format("{:.0f} px/m right, {:.0f} px/m up",
                                        calibration.right.px_per_m, calibration.up.px_per_m);
@@ -463,9 +475,9 @@ class Flight {
     void report_new_stage(double now_s) {
         const lpd::HoldStage before = shown_stage_;
         shown_stage_ = session_.stage();
+        constexpr double kNoticeTime_s = 15.0;  // how long a result stays on screen
         if (before == lpd::HoldStage::kCalibrating) {
             const auto& calibrator = session_.calibrator();
-            constexpr double kNoticeTime_s = 15.0;
             if (calibrator.result()) {
                 notice_ = {"Calibrated: " + describe(*calibrator.result()), true,
                            now_s + kNoticeTime_s};
@@ -476,8 +488,11 @@ class Flight {
             }
             std::cout << notice_.text << "\n";
         }
-        if (before == lpd::HoldStage::kCircling)
-            std::cout << "Circle over (lap done, X, or a sensor not trusted).\n";
+        if (before == lpd::HoldStage::kCircling) {
+            const std::string& end = session_.circle_end();
+            notice_ = {end, end == "circle done", now_s + kNoticeTime_s};
+            std::cout << end << "\n";
+        }
         std::cout << "Now " << stage_name(shown_stage_) << "\n";
     }
 
@@ -823,61 +838,54 @@ struct RiftView {
     std::optional<lpd::RiftSighting> latest;
     double received_s = -1.0;
     lpd::HomePoint home;
-    lpd::JumpGuard guard;
-    std::optional<lpd::LedDetection> marker;  // this round's trusted marker, from look_rift
-    bool jumped = false;                      // this round's marker was refused: it jumped
-    int usable_count = 0;  // steering-loop rounds in which this sensor could steer
-    int jump_count = 0;    // rounds in which the marker was refused for jumping
+    std::optional<lpd::LedDetection> marker;  // this round's marker, from look_rift
+    int usable_count = 0;   // steering-loop rounds in which rift_view had the marker
+    int refused_count = 0;  // rounds in which the flight's safety checks refused it
 };
 
-// This round's marker, if this sensor may steer on it: found, proved to blink, recent, and not
-// jumped farther than the drone can move (see JumpGuard).
+// This round's marker, if rift_view has it: found, proved to blink, and recent. Whether the drone
+// may steer on it is up to the flight's safety checks (HoldSession).
 void look_rift(RiftView& view, double now_s) {
     view.marker.reset();
-    view.jumped = false;
     if (!view.latest || !view.latest->usable() || now_s - view.received_s > kRiftFresh_s) return;
-    if (!view.guard.accept(now_s, view.latest->x_px, view.latest->y_px)) {
-        view.jumped = true;
-        ++view.jump_count;
-        return;
-    }
     view.marker = lpd::LedDetection{view.latest->x_px, view.latest->y_px, 0};
     ++view.usable_count;
 }
 
-// What a sensor's report says, in a few words, for the screen and the console.
-std::string rift_status(const RiftView& view, double now_s) {
+// What a sensor's report says, in a few words without commas, for the screen, the console and
+// the log. refused: why the flight's safety checks did not trust the marker, if they didn't.
+std::string rift_status(const RiftView& view, double now_s, const char* refused) {
     if (view.name == "none") return "not used";
     if (!view.latest || now_s - view.received_s > kRiftFresh_s) return "no reports";
     if (view.latest->searching) return "searching";
     if (!view.latest->confirmed) return "checking the blink";
-    if (view.jumped) return "JUMPED: not trusted";
+    if (refused) return std::string("NOT TRUSTED: ") + refused;
     return view.latest->dark ? "marker (in a blink)" : "marker";
 }
 
 // One sensor's half of the window: its status, the marker, home and the offset.
 void draw_rift_panel(cv::Mat& canvas, int left, const RiftView& view, std::string_view label,
-                     double now_s) {
+                     const std::string& status, bool refused, double now_s) {
     const auto at = [left](double x_px, double y_px) {
         return cv::Point{left + static_cast<int>(x_px * kRiftScale),
                          static_cast<int>(y_px * kRiftScale)};
     };
     cv::rectangle(canvas, {left, 0, 640, 480}, {80, 80, 80}, 1);
-    cv::putText(canvas, std::format("{} ({}): {}", label, view.name, rift_status(view, now_s)),
-                {left + 10, 25}, cv::FONT_HERSHEY_SIMPLEX, 0.6, {220, 220, 220}, 1);
+    cv::putText(canvas, std::format("{} ({}): {}", label, view.name, status), {left + 10, 25},
+                cv::FONT_HERSHEY_SIMPLEX, 0.6, {220, 220, 220}, 1);
     const auto home = view.home.position();
     if (home)
         cv::drawMarker(canvas, at(home->x_px, home->y_px), {0, 140, 255}, cv::MARKER_TILTED_CROSS,
                        20, 2);
     if (!view.latest || view.latest->searching) return;
-    // Green: the drone may steer on it. Red: it jumped, not trusted. Yellow: found, still
+    // Green: the drone may steer on it. Red: the safety checks refused it. Yellow: found, still
     // checking it blinks. Grey: old.
     const auto& marker = view.marker;
     const bool fresh = now_s - view.received_s <= kRiftFresh_s;
-    const cv::Scalar colour = marker        ? cv::Scalar{0, 220, 0}
-                              : view.jumped ? cv::Scalar{0, 0, 255}
-                              : fresh       ? cv::Scalar{0, 220, 220}
-                                            : cv::Scalar{120, 120, 120};
+    const cv::Scalar colour = refused  ? cv::Scalar{0, 0, 255}
+                              : marker ? cv::Scalar{0, 220, 0}
+                              : fresh  ? cv::Scalar{0, 220, 220}
+                                       : cv::Scalar{120, 120, 120};
     const cv::Point spot = at(view.latest->x_px, view.latest->y_px);
     cv::circle(canvas, spot, 14, colour, 2);
     if (!marker || !home) return;
@@ -918,7 +926,7 @@ int run_rift(const Options& options) {
         }
         log << "time_s,front_usable,front_x_px,front_y_px,front_offset_x_px,front_offset_y_px,"
                "side_usable,side_x_px,side_y_px,side_offset_x_px,side_offset_y_px,stage,"
-               "right_mps,up_mps,forward_mps\n";
+               "right_mps,up_mps,forward_mps,front_state,side_state,caution\n";
     }
     RiftView front{.name = options.rift_front};
     RiftView side{.name = options.rift_side};
@@ -961,16 +969,23 @@ int run_rift(const Options& options) {
             flight ? flight->update(now_s, front_offset, side_offset) : lpd::HoldCommand{};
         const char* stage = flight && flight->in_control() ? stage_name(flight->stage()) : "remote";
         const std::string label = flight ? flight->stage_label() : "remote";
+        const char* front_refused = flight ? flight->refused_front() : nullptr;
+        const char* side_refused = flight ? flight->refused_side() : nullptr;
+        if (front_refused) ++front.refused_count;
+        if (side_refused) ++side.refused_count;
+        const std::string front_status = rift_status(front, now_s, front_refused);
+        const std::string side_status = rift_status(side, now_s, side_refused);
         if (log.is_open()) {
             log << std::format("{:.3f},", now_s);
             write_rift_columns(log, front_marker, front.home);
             write_rift_columns(log, side_marker, side.home);
-            log << std::format("{},{:.3f},{:.3f},{:.3f}\n", stage, command.right_mps,
-                               command.up_mps, command.forward_mps);
+            // The texts have no commas, so each stays one column.
+            log << std::format("{},{:.3f},{:.3f},{:.3f},{},{},{}\n", stage, command.right_mps,
+                               command.up_mps, command.forward_mps, front_status, side_status,
+                               flight ? flight->caution() : std::string{});
         }
         if (now_s >= next_report_s) {
-            std::cout << "front: " << rift_status(front, now_s)
-                      << "   side: " << rift_status(side, now_s) << "   " << label;
+            std::cout << "front: " << front_status << "   side: " << side_status << "   " << label;
             if (flight && !flight->caution().empty())
                 std::cout << "   (" << flight->caution() << ")";
             std::cout << "\n";
@@ -978,8 +993,8 @@ int run_rift(const Options& options) {
         }
 
         canvas.setTo(cv::Scalar{20, 20, 20});
-        draw_rift_panel(canvas, 0, front, "front", now_s);
-        draw_rift_panel(canvas, 640, side, "side", now_s);
+        draw_rift_panel(canvas, 0, front, "front", front_status, front_refused, now_s);
+        draw_rift_panel(canvas, 640, side, "side", side_status, side_refused, now_s);
         if (flight) {
             const std::string text =
                 std::format("{}{}: right {:+.2f}, up {:+.2f}, forward {:+.2f} m/s",
@@ -1033,9 +1048,10 @@ int run_rift(const Options& options) {
             flight->start_circle(now_s, lpd::CirclePlane::kHorizontal);
         if ((key == 'x' || key == 'X') && flight) flight->stop_circle();
     }
-    std::cout << "Front sensor could steer in " << front.usable_count << " of " << rounds
-              << " rounds, side sensor in " << side.usable_count << ". Refused for jumping: front "
-              << front.jump_count << ", side " << side.jump_count << " rounds\n";
+    std::cout << "rift_view had the marker in " << front.usable_count << " of " << rounds
+              << " rounds (front), " << side.usable_count
+              << " (side). Refused by the safety checks: front " << front.refused_count << ", side "
+              << side.refused_count << " rounds\n";
     return 0;
 }
 

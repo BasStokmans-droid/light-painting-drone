@@ -373,3 +373,44 @@ down, back home; forward, back home, backward, back home. The first move of a di
 average cancels a steady drift. Directions already measured are held at home the whole time. The result is shown on
 screen, green when calibrated, red with the reason when refused. 128 automated tests pass, including a drone pushed
 by a steady 2 cm/s drift and one that stops answering on the way home. Not flown yet.
+
+## 2026-12-03, night: the calibration worked, and both circles stopped halfway
+
+The third flight of the day, with the new calibration from home. It worked: right -270 px/m and up -318 in the
+front sensor, forward -289 and up -267 in the side sensor. Then Space, and the drone held home steadily.
+
+Both circles, upright (V) and flat (O), followed their path to within 5 to 8 cm, and both stopped after about 11 s,
+halfway round. The cause was the height check, not the drone. Halfway round, the drone is 60 cm from home and that
+much closer to the side sensor, so the side sensor sees heights bigger than at home. The two sensors then disagreed
+by 15 cm on the height, exactly the limit, and the check refused both. Measured from this flight: the disagreement
+grows from under 3 cm near home to 15 cm at 65 cm from home, about 0.23 cm for every centimetre away.
+
+Watching the tracker window, the marker there sometimes dropped out while rift_view's own pictures showed it fine.
+The log showed the front sensor's marker missing in 15.5% of the rounds while the code steered (side: 1.9%), in
+gaps of up to 12 s. Comparing each gap with what the jump check allowed:
+- 3 of the 12 longest gaps were the jump check. Once it had refused the marker, the drone moved away from the last
+  trusted spot faster than the allowance grew (30 px/s, about 10 cm/s), so it kept refusing. Worse, after one 12 s
+  gap it accepted a spot 350 px away and remembered it as the drone. The fence refused that spot, but the jump check
+  had already moved there, and refused the real marker for another 11 s.
+- The other 9 were lost in rift_view itself, before the tracker. The log does not say why. A likely reason: the
+  follower drops a marker that stays bright through 3 expected blinks, as a lamp would, and ignores that place for
+  5 s. Several gaps lasted 1 to 5 s.
+
+Changes after this flight, tests only, not flown yet:
+- The height check allows for perspective: 15 cm, plus 30 cm for every metre from home sideways or forward.
+- The jump check moved into the flight logic and only remembers a position that passed every check, so a wrong spot
+  never becomes the place to compare with. Its allowance grows at 60 px/s (about 20 cm/s, the hold's top speed) up
+  to 150 px at most, however long it waits. It starts fresh whenever Space takes control, and it does not check
+  while the remote flies or during the calibration.
+- The screen and the log say why: per sensor (marker, searching, checking the blink, not trusted and why) and the
+  caution text. When a circle ends, the reason stays on screen for 15 s: done, stopped with X, or which sensor
+  stopped it.
+- rift_view: a confirmed marker may now miss 12 blinks in a row (3 s) instead of 3. A blink can be missed for
+  other reasons than a lamp, such as a lost picture or the drone's own infrared next to the marker. A spot found
+  again away from where it should be loses its confirmation and has to prove it blinks, so a lamp it slid onto
+  still gets dropped. New checks: a marker missing 2, 4 or 8 of every few blinks is kept (the old rule dropped it at
+  4), and one that stops blinking for good is still dropped, after 2.8 s.
+- Blinking faster was considered and not done. The sensors take about 46 pictures a second; a light that blinks
+  faster than that looks steadily on to them, and the blink is the only thing that tells the marker apart from
+  lamps and the drone's own infrared.
+- 138 automated tests pass, and all rift_view checks.
