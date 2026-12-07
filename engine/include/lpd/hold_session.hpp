@@ -2,8 +2,8 @@
 
 #include <optional>
 
+#include "lpd/axis_hold.hpp"
 #include "lpd/home_point.hpp"
-#include "lpd/side_hold.hpp"
 
 namespace lpd {
 

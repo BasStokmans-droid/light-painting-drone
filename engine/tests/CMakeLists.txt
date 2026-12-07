@@ -14,7 +14,7 @@ add_executable(lpd_core_tests
     test_checks.cpp
     test_sim_drone.cpp
     test_controller.cpp
-    test_side_hold.cpp
+    test_axis_hold.cpp
     test_recording.cpp
     test_shows.cpp
 )
