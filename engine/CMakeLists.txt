@@ -10,6 +10,9 @@ add_library(lpd_core
     src/sim_drone.cpp
     src/controller.cpp
     src/axis_hold.cpp
+    src/circle_path.cpp
+    src/rift_message.cpp
+    src/jump_guard.cpp
     src/recording.cpp
 )
 target_include_directories(lpd_core PUBLIC include)
@@ -20,6 +23,7 @@ target_compile_definitions(lpd_core PRIVATE LPD_VERSION="${PROJECT_VERSION}")
 # Talking to hardware over the network (the ESP32 light now, the drone bridge later).
 add_library(lpd_net
     src/udp_sender.cpp
+    src/udp_receiver.cpp
     src/udp_led_link.cpp
 )
 target_link_libraries(lpd_net PUBLIC lpd_core PRIVATE lpd_warnings)
@@ -53,7 +57,7 @@ FetchContent_Declare(opencv
 FetchContent_MakeAvailable(opencv)
 
 # Finding the LED in camera images. Separate from lpd_core, which stays free of OpenCV.
-add_library(lpd_tracking src/led_tracker.cpp src/hold_session.cpp src/dark_predictor.cpp
+add_library(lpd_tracking src/led_tracker.cpp src/hold_session.cpp src/calibration.cpp src/dark_predictor.cpp
     src/camera_list.cpp src/position_fusion.cpp src/motion_detector.cpp
     src/led_lock.cpp)
 target_include_directories(lpd_tracking PUBLIC include)

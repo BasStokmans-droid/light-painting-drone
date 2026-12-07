@@ -8,14 +8,32 @@
 //              lpd_tracker --camera-settings NAME   (the driver's own settings window, to
 //                          switch auto exposure back on by hand)
 // Delay test:  lpd_tracker --latency --esp IP   (time from "LED on" to "camera sees it")
+// Rift sensors: lpd_tracker --rift PORT [--rift-front SERIAL] [--rift-side SERIAL] [--log FILE]
+//                          [--calibration FILE] (--bridge IP --on-site | --dry-run)
+//
+// With --rift, the positions come from rift_view (--send PORT), which follows the blinking IR
+// marker in two Oculus Rift sensors: the front one ("QQ" in its serial number unless
+// --rift-front says otherwise) faces the drone, the side one ("EE") looks from the side.
+// --rift-side none flies on the front sensor alone: no forward moves, no flat circle.
+// The calibration is kept in rift_calibration.txt (in the folder it runs from) unless
+// --calibration says otherwise. --dry-run goes through the same steps without a drone: nothing
+// is sent, the screen shows what would be.
+//
+// Flying (webcams or Rift): Space takes control and holds home (home is where the drone is, if H
+// did not set it), or hands back to the remote. C flies the calibration, always from home:
+// right, home, left, home, then up and down, then forward and backward, measuring each move;
+// after that it holds home again. Holding needs a calibration, from C or from the file, so
+// before the first one it only hovers. V flies one upright circle around home, O one flat
+// circle, X stops a circle; both end in holding.
+// It never steers on a marker that jumped farther than the drone can move, that is more than
+// 80 cm from home, or whose height the two sensors disagree on: those directions hover.
 //
 // Cameras are picked by part of their name (the numbers Windows gives them can change):
 // the front camera is "UGREEN" unless --front says otherwise, and --side adds a second camera
 // in its own window. Each camera has its own exposure and threshold.
 // Without --bridge it reads the cameras only, and with --latency switches the light.
-// With --bridge it steers the drone: Space takes control from the remote or hands it back, N
-// nudges right and then up (and with --side also forward, toward the front camera), checks how
-// the LED moved each time, and then holds home.
+// With --bridge it steers the drone, with the keys above (--calibration FILE keeps the webcams'
+// calibration; without it, press C every flight).
 // With --esp, B switches the light off for a moment, like the gap between two strokes. In the
 // dark the tracker guesses where the LED is and keeps steering on that guess.
 // In a dim (not black) room, G learns the empty room; after that, when the LED is out, the drone
@@ -31,6 +49,7 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <opencv2/highgui.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -46,11 +65,14 @@
 #include "lpd/dark_predictor.hpp"
 #include "lpd/hold_session.hpp"
 #include "lpd/home_point.hpp"
+#include "lpd/jump_guard.hpp"
 #include "lpd/led_lock.hpp"
 #include "lpd/led_tracker.hpp"
 #include "lpd/motion_detector.hpp"
 #include "lpd/position_fusion.hpp"
+#include "lpd/rift_message.hpp"
 #include "lpd/udp_led_link.hpp"
+#include "lpd/udp_receiver.hpp"
 
 namespace {
 
@@ -98,9 +120,14 @@ struct Options {
     bool latency = false;
     std::string esp;
     std::string save;
-    std::string log;       // CSV file: one line per frame, with the LED and its offset from home
-    std::string bridge;    // the tablet's address: with it, the tracker steers the drone
-    bool on_site = false;  // confirms you are next to the drone, holding the remote
+    std::string log;          // CSV file: one line per frame, with the LED and its offset from home
+    std::string bridge;       // the tablet's address: with it, the tracker steers the drone
+    std::string calibration;  // --calibration FILE: load at start, save after every C
+    bool on_site = false;     // confirms you are next to the drone, holding the remote
+    int rift_port = 0;        // --rift PORT: positions from rift_view instead of the webcams
+    std::string rift_front = "QQ";  // part of the front Rift sensor's serial number
+    std::string rift_side = "EE";
+    bool dry_run = false;  // --dry-run: the flight steps without a drone, nothing is sent
     lpd::TrackerConfig tracker;
     std::optional<double> side_exposure;  // empty: the same as the front camera
     std::optional<int> side_threshold;
@@ -112,7 +139,7 @@ std::optional<Options> parse(int argc, char** argv) {
         const std::string_view arg = argv[i];
         const char* value = i + 1 < argc ? argv[i + 1] : nullptr;
         const auto needs_value = arg != "--no-window" && arg != "--latency" && arg != "--on-site" &&
-                                 arg != "--reset-cameras";
+                                 arg != "--reset-cameras" && arg != "--dry-run";
         if (needs_value && value == nullptr) return std::nullopt;
         if (arg == "--front")
             options.front = value;
@@ -146,11 +173,26 @@ std::optional<Options> parse(int argc, char** argv) {
             options.bridge = value;
         else if (arg == "--on-site")
             options.on_site = true;
+        else if (arg == "--rift")
+            options.rift_port = std::stoi(value);
+        else if (arg == "--rift-front")
+            options.rift_front = value;
+        else if (arg == "--rift-side")
+            options.rift_side = value;
+        else if (arg == "--calibration")
+            options.calibration = value;
+        else if (arg == "--dry-run")
+            options.dry_run = true;
         else
             return std::nullopt;
         if (needs_value) ++i;
     }
     if (options.latency && options.esp.empty()) return std::nullopt;
+    // A dry run is for the Rift path, and never together with a real drone.
+    if (options.dry_run && (options.rift_port == 0 || !options.bridge.empty())) return std::nullopt;
+    if (options.rift_port != 0 && (!options.window || options.rift_front.empty() ||
+                                   options.rift_side.empty() || options.rift_port > 65535))
+        return std::nullopt;
     // Steering needs you next to the drone, and the window for the keys.
     if (!options.bridge.empty() && (!options.on_site || !options.window)) return std::nullopt;
     return options;
@@ -251,71 +293,128 @@ const char* stage_name(lpd::HoldStage stage) {
     switch (stage) {
         case lpd::HoldStage::kHovering:
             return "hovering";
-        case lpd::HoldStage::kNudgingRight:
-            return "nudging right";
-        case lpd::HoldStage::kSettlingRight:
-            return "settling right";
-        case lpd::HoldStage::kNudgingUp:
-            return "nudging up";
-        case lpd::HoldStage::kSettlingUp:
-            return "settling up";
-        case lpd::HoldStage::kNudgingForward:
-            return "nudging forward";
-        case lpd::HoldStage::kSettlingForward:
-            return "settling forward";
         case lpd::HoldStage::kHolding:
             return "holding";
-        case lpd::HoldStage::kRefused:
-            return "refused";
+        case lpd::HoldStage::kCalibrating:
+            return "calibrating";
+        case lpd::HoldStage::kCircling:
+            return "circling";
     }
     return "?";
 }
 
-// The drone side of the tracker, only with --bridge. While it has control it sends the speeds
-// every frame. Its destructor hands control back to the remote, whichever way run_live ends.
+// The drone side of the tracker, with --bridge (or --dry-run: no tablet address, nothing is
+// sent). While it has control it sends the speeds every frame. Its destructor hands control back
+// to the remote, whichever way the loop ends.
+// With a calibration file, it starts with the calibration saved there and saves every new one.
 class Flight {
   public:
-    Flight(const std::string& tablet_ipv4, bool with_forward)
-        : bridge_(tablet_ipv4), session_(lpd::HoldSessionParams{.with_forward = with_forward}) {}
+    Flight(const std::string& tablet_ipv4, bool with_side, std::string calibration_path)
+        : session_(lpd::HoldSessionParams{.with_side = with_side}),
+          calibration_path_(std::move(calibration_path)) {
+        if (tablet_ipv4.empty())
+            std::cout << "Dry run: nothing is sent to the drone.\n";
+        else
+            bridge_.emplace(tablet_ipv4);
+        load_calibration(with_side);
+    }
     ~Flight() { hand_back(); }
 
     bool in_control() const { return in_control_; }
     lpd::HoldStage stage() const { return session_.stage(); }
+    // The stage, with the calibration step while calibrating, for the screen.
+    std::string stage_label() const {
+        if (!in_control_) return "remote";
+        if (session_.stage() == lpd::HoldStage::kCalibrating)
+            return "calibrating: " + session_.calibrator().step();
+        return stage_name(session_.stage());
+    }
+    const std::string& caution() const { return session_.caution(); }
+    // Why the safety checks refused a sensor's marker this round, or nullptr if they didn't
+    // (or nothing was checked: not in control).
+    const char* refused_front() const { return refused(session_.front_trust()); }
+    const char* refused_side() const { return refused(session_.side_trust()); }
 
+    // The calibration result for the screen, for a while after it ends.
+    struct Notice {
+        std::string text;
+        bool good = false;
+        double until_s = -1.0;
+    };
+    const Notice* notice(double now_s) const {
+        return now_s < notice_.until_s ? &notice_ : nullptr;
+    }
+
+    // Takes control and holds home, or only hovers without a calibration.
     void take_control() {
-        session_.hover();
-        bridge_.virtual_stick(true);
+        session_.take_control();
+        if (bridge_) bridge_->virtual_stick(true);
         in_control_ = true;
-        std::cout << "Virtual Stick on: hovering. N nudges, Space hands back.\n";
+        shown_stage_ = session_.stage();
+        if (session_.stage() == lpd::HoldStage::kHolding)
+            std::cout << "Virtual Stick on: holding home. C calibrates again, V and O circle, "
+                         "Space hands back.\n";
+        else
+            std::cout << "Virtual Stick on: no calibration yet, so only hovering. Press C to "
+                         "calibrate; after that it holds home.\n";
     }
 
     void hand_back() {
         if (!in_control_) return;
-        bridge_.send_speed(0.0, 0.0, 0.0);
-        for (int i = 0; i < 3; ++i) bridge_.virtual_stick(false);  // UDP can lose one
+        if (bridge_) {
+            bridge_->send_speed(0.0, 0.0, 0.0);
+            for (int i = 0; i < 3; ++i) bridge_->virtual_stick(false);  // UDP can lose one
+        }
         in_control_ = false;
         std::cout << "Virtual Stick off: the remote steers.\n";
     }
 
-    void start_nudge(double now_s, const lpd::PixelOffset& offset) {
-        session_.start_nudge(now_s, offset);
+    void start_calibration(double now_s, const std::optional<lpd::PixelOffset>& front,
+                           const std::optional<lpd::PixelOffset>& side) {
+        if (!in_control_ || session_.stage() == lpd::HoldStage::kCalibrating) return;
+        if (!session_.start_calibration(now_s, front, side)) {
+            std::cout << "To calibrate: home set (H), marker in view of every sensor.\n";
+            return;
+        }
+        shown_stage_ = session_.stage();
+        std::cout << "Calibrating from home: right, left, up, down, forward, backward, 30 cm "
+                     "each and back home in between, about a minute. "
+                     "Space hands back to the remote at any moment.\n";
     }
 
-    // A command as the camera will see it, in pixels per second. Zero for a direction whose
-    // scale is not measured yet.
+    void start_circle(double now_s, lpd::CirclePlane plane) {
+        const bool flat = plane == lpd::CirclePlane::kHorizontal;
+        if (in_control_ && session_.start_circle(now_s, plane)) {
+            std::cout << "Now circling " << (flat ? "flat" : "upright")
+                      << ": one lap of 30 cm radius, about 24 s. X stops it.\n";
+            shown_stage_ = session_.stage();
+            return;
+        }
+        std::cout << "A circle starts only while holding home"
+                  << (flat ? ", calibrated with the side sensor" : "") << ".\n";
+    }
+
+    void stop_circle() { session_.stop_circle(); }
+
+    // A command as the camera will see it, in pixels per second. Zero without a calibration.
     lpd::PixelVelocity in_pixels(const lpd::HoldCommand& command) const {
         lpd::PixelVelocity velocity;
-        if (session_.right_scale())
-            velocity.x_px_s = command.right_mps * session_.right_scale()->px_per_m;
-        if (session_.up_scale()) velocity.y_px_s = command.up_mps * session_.up_scale()->px_per_m;
+        if (const auto& calibration = session_.calibration()) {
+            velocity.x_px_s = command.right_mps * calibration->right.px_per_m;
+            velocity.y_px_s = command.up_mps * calibration->up.px_per_m;
+        }
         return velocity;
     }
 
-    // The same for the side camera: forward and back is its x. Its y (up) has no measured scale.
+    // The same for the side camera: forward and back is its x, up its y.
     lpd::PixelVelocity in_side_pixels(const lpd::HoldCommand& command) const {
         lpd::PixelVelocity velocity;
-        if (session_.forward_scale())
-            velocity.x_px_s = command.forward_mps * session_.forward_scale()->px_per_m;
+        if (const auto& calibration = session_.calibration()) {
+            if (calibration->forward)
+                velocity.x_px_s = command.forward_mps * calibration->forward->px_per_m;
+            if (calibration->side_up)
+                velocity.y_px_s = command.up_mps * calibration->side_up->px_per_m;
+        }
         return velocity;
     }
 
@@ -324,31 +423,84 @@ class Flight {
                             const std::optional<lpd::PixelOffset>& side) {
         if (!in_control_) return {};
         const lpd::HoldCommand command = session_.update(now_s, front, side);
-        bridge_.send_speed(command.right_mps, command.forward_mps, command.up_mps);
-        if (session_.stage() != shown_stage_) report_new_stage();
+        if (bridge_) bridge_->send_speed(command.right_mps, command.forward_mps, command.up_mps);
+        if (session_.stage() != shown_stage_) report_new_stage(now_s);
         return command;
     }
 
   private:
-    void report_new_stage() {
-        shown_stage_ = session_.stage();
-        std::cout << "Now " << stage_name(shown_stage_);
-        if (shown_stage_ == lpd::HoldStage::kHolding)
-            std::cout << ": nudge checks passed, " << session_.right_scale()->px_per_m
-                      << " px per metre right, " << session_.up_scale()->px_per_m
-                      << " px per metre up";
-        if (shown_stage_ == lpd::HoldStage::kHolding && session_.forward_scale())
-            std::cout << ", " << session_.forward_scale()->px_per_m
-                      << " px per metre forward (side camera)";
-        if (shown_stage_ == lpd::HoldStage::kRefused)
-            std::cout << ": the LED did not move the way the nudge asked, so it only hovers";
-        std::cout << "\n";
+    void load_calibration(bool with_side) {
+        if (calibration_path_.empty()) return;
+        std::ifstream file(calibration_path_);
+        if (!file) {
+            std::cout << "No calibration in " << calibration_path_ << " yet: press C in flight.\n";
+            return;
+        }
+        const std::string text{std::istreambuf_iterator<char>(file), {}};
+        auto calibration = lpd::calibration_from_text(text);
+        if (!calibration || (with_side && !calibration->forward)) {
+            std::cout << calibration_path_ << " is not a usable calibration: press C in flight.\n";
+            return;
+        }
+        session_.set_calibration(*calibration);
+        std::cout << "Calibration from " << calibration_path_ << ": " << describe(*calibration)
+                  << ". If the sensors were moved since, press C in flight.\n";
     }
 
-    lpd::BridgeLink bridge_;
+    void save_calibration(const lpd::Calibration& calibration) const {
+        if (calibration_path_.empty()) return;
+        std::ofstream file(calibration_path_);
+        file << lpd::calibration_to_text(calibration);
+        std::cout << (file ? "Saved to " : "Could not save to ") << calibration_path_ << "\n";
+    }
+
+    const char* refused(lpd::SensorTrust trust) const {
+        const bool checked = in_control_ && session_.stage() != lpd::HoldStage::kHovering;
+        if (!checked || trust == lpd::SensorTrust::kTrusted || trust == lpd::SensorTrust::kLost)
+            return nullptr;
+        return lpd::trust_text(trust);
+    }
+
+    static std::string describe(const lpd::Calibration& calibration) {
+        std::string text = std::format("{:.0f} px/m right, {:.0f} px/m up",
+                                       calibration.right.px_per_m, calibration.up.px_per_m);
+        if (calibration.forward)
+            text += std::format(", {:.0f} px/m forward", calibration.forward->px_per_m);
+        if (calibration.side_up)
+            text += std::format(", {:.0f} px/m up (side)", calibration.side_up->px_per_m);
+        return text;
+    }
+
+    void report_new_stage(double now_s) {
+        const lpd::HoldStage before = shown_stage_;
+        shown_stage_ = session_.stage();
+        constexpr double kNoticeTime_s = 15.0;  // how long a result stays on screen
+        if (before == lpd::HoldStage::kCalibrating) {
+            const auto& calibrator = session_.calibrator();
+            if (calibrator.result()) {
+                notice_ = {"Calibrated: " + describe(*calibrator.result()), true,
+                           now_s + kNoticeTime_s};
+                save_calibration(*calibrator.result());
+            } else {
+                notice_ = {"Calibration refused: " + calibrator.failure(), false,
+                           now_s + kNoticeTime_s};
+            }
+            std::cout << notice_.text << "\n";
+        }
+        if (before == lpd::HoldStage::kCircling) {
+            const std::string& end = session_.circle_end();
+            notice_ = {end, end == "circle done", now_s + kNoticeTime_s};
+            std::cout << end << "\n";
+        }
+        std::cout << "Now " << stage_name(shown_stage_) << "\n";
+    }
+
+    std::optional<lpd::BridgeLink> bridge_;  // empty in a dry run
     lpd::HoldSession session_;
+    std::string calibration_path_;
     bool in_control_ = false;
     lpd::HoldStage shown_stage_ = lpd::HoldStage::kHovering;
+    Notice notice_;
 };
 
 // One camera's columns: found, x_px, y_px, home_set, offset_x_px, offset_y_px.
@@ -524,7 +676,8 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
                "side_drone_x_px,side_drone_y_px\n";
     }
     std::optional<Flight> flight;
-    if (!options.bridge.empty()) flight.emplace(options.bridge, side_camera != nullptr);
+    if (!options.bridge.empty())
+        flight.emplace(options.bridge, side_camera != nullptr, options.calibration);
     std::optional<lpd::UdpLedLink> light;
     if (!options.esp.empty()) light.emplace(options.esp, kEspPort);
     std::optional<double> light_back_at_s;  // while the light is off for B
@@ -596,7 +749,7 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
             draw_home(frame, home, led);
             draw_drone(frame, front);
             draw_guess(frame, front.predictor);
-            if (flight) draw_flight(frame, stage, command);
+            if (flight) draw_flight(frame, flight->stage_label(), command);
             draw_fps(frame, fps);
             cv::imshow(kWindowName, frame);
             if (side) {
@@ -633,14 +786,12 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
                 else
                     flight->take_control();
             }
-            if ((key == 'n' || key == 'N') && flight) {
-                // The cameras' real view, never a guess. With a side camera it must see the LED
-                // too, or the forward nudge would wait for it forever.
-                const bool side_ready = !side || (side->led && side_offset);
-                if (flight->in_control() && led && offset && side_ready)
-                    flight->start_nudge(now_s, *offset);
+            if ((key == 'c' || key == 'C') && flight) {
+                // The cameras' real view, never a guess or the drone standing in for the LED.
+                if (led && (!side || side->led))
+                    flight->start_calibration(now_s, offset, side_offset);
                 else
-                    std::cout << "To nudge: set home with H, take control with Space, LED in view"
+                    std::cout << "To calibrate: take control with Space, LED in view"
                               << (side ? " of both cameras" : "") << ".\n";
             }
             if ((key == 'b' || key == 'B') && !light_back_at_s) {
@@ -669,6 +820,237 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
         cv::imwrite(options.save, frame);
         std::cout << "Saved " << options.save << "\n";
     }
+    return 0;
+}
+
+// --rift: the two Rift sensors, as rift_view reports them.
+
+constexpr double kRiftFresh_s = 0.15;  // older than this, a sensor's report counts as no report
+constexpr double kRiftScale = 0.5;     // the 1280 x 960 pictures drawn at half size
+const char* const kRiftWindowName =
+    "Rift sensors (H home, Space control, C calibrate, V upright circle, O flat circle, X stop, "
+    "Esc)";
+
+// One Rift sensor as the tracker sees it: its newest report, when it came, and its home.
+struct RiftView {
+    std::string name;  // part of the serial number
+    std::optional<lpd::RiftSighting> latest;
+    double received_s = -1.0;
+    lpd::HomePoint home;
+    std::optional<lpd::LedDetection> marker;  // this round's marker, from look_rift
+    int usable_count = 0;   // steering-loop rounds in which rift_view had the marker
+    int refused_count = 0;  // rounds in which the flight's safety checks refused it
+};
+
+// This round's marker, if rift_view has it: found, proved to blink, and recent. Whether the drone
+// may steer on it is up to the flight's safety checks (HoldSession).
+void look_rift(RiftView& view, double now_s) {
+    view.marker.reset();
+    if (!view.latest || !view.latest->usable() || now_s - view.received_s > kRiftFresh_s) return;
+    view.marker = lpd::LedDetection{view.latest->x_px, view.latest->y_px, 0};
+    ++view.usable_count;
+}
+
+// What a sensor's report says, in a few words without commas, for the screen, the console and
+// the log. refused: why the flight's safety checks did not trust the marker, if they didn't.
+std::string rift_status(const RiftView& view, double now_s, const char* refused) {
+    if (view.name == "none") return "not used";
+    if (!view.latest || now_s - view.received_s > kRiftFresh_s) return "no reports";
+    if (view.latest->searching) return "searching";
+    if (!view.latest->confirmed) return "checking the blink";
+    if (refused) return std::string("NOT TRUSTED: ") + refused;
+    return view.latest->dark ? "marker (in a blink)" : "marker";
+}
+
+// One sensor's half of the window: its status, the marker, home and the offset.
+void draw_rift_panel(cv::Mat& canvas, int left, const RiftView& view, std::string_view label,
+                     const std::string& status, bool refused, double now_s) {
+    const auto at = [left](double x_px, double y_px) {
+        return cv::Point{left + static_cast<int>(x_px * kRiftScale),
+                         static_cast<int>(y_px * kRiftScale)};
+    };
+    cv::rectangle(canvas, {left, 0, 640, 480}, {80, 80, 80}, 1);
+    cv::putText(canvas, std::format("{} ({}): {}", label, view.name, status), {left + 10, 25},
+                cv::FONT_HERSHEY_SIMPLEX, 0.6, {220, 220, 220}, 1);
+    const auto home = view.home.position();
+    if (home)
+        cv::drawMarker(canvas, at(home->x_px, home->y_px), {0, 140, 255}, cv::MARKER_TILTED_CROSS,
+                       20, 2);
+    if (!view.latest || view.latest->searching) return;
+    // Green: the drone may steer on it. Red: the safety checks refused it. Yellow: found, still
+    // checking it blinks. Grey: old.
+    const auto& marker = view.marker;
+    const bool fresh = now_s - view.received_s <= kRiftFresh_s;
+    const cv::Scalar colour = refused  ? cv::Scalar{0, 0, 255}
+                              : marker ? cv::Scalar{0, 220, 0}
+                              : fresh  ? cv::Scalar{0, 220, 220}
+                                       : cv::Scalar{120, 120, 120};
+    const cv::Point spot = at(view.latest->x_px, view.latest->y_px);
+    cv::circle(canvas, spot, 14, colour, 2);
+    if (!marker || !home) return;
+    cv::line(canvas, at(home->x_px, home->y_px), spot, {0, 140, 255}, 1);
+    const auto offset = view.home.offset_of(*marker);
+    cv::putText(canvas, std::format("x {:+.0f} px, y {:+.0f} px", offset->x_px, offset->y_px),
+                {left + 10, 50}, cv::FONT_HERSHEY_SIMPLEX, 0.6, {0, 140, 255}, 1);
+}
+
+void write_rift_columns(std::ofstream& log, const std::optional<lpd::LedDetection>& marker,
+                        const lpd::HomePoint& home) {
+    std::optional<lpd::PixelOffset> offset;
+    if (marker) offset = home.offset_of(*marker);
+    if (marker)
+        log << std::format("1,{:.1f},{:.1f},", marker->x_px, marker->y_px);
+    else
+        log << "0,,,";
+    if (offset)
+        log << std::format("{:.1f},{:.1f},", offset->x_px, offset->y_px);
+    else
+        log << ",,";
+}
+
+int run_rift(const Options& options) {
+    std::optional<lpd::UdpReceiver> receiver;
+    try {
+        receiver.emplace(static_cast<std::uint16_t>(options.rift_port));
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << "\n";
+        return 1;
+    }
+    std::ofstream log;
+    if (!options.log.empty()) {
+        log.open(options.log);
+        if (!log) {
+            std::cerr << "Could not open the log file " << options.log << ".\n";
+            return 1;
+        }
+        log << "time_s,front_usable,front_x_px,front_y_px,front_offset_x_px,front_offset_y_px,"
+               "side_usable,side_x_px,side_y_px,side_offset_x_px,side_offset_y_px,stage,"
+               "right_mps,up_mps,forward_mps,front_state,side_state,caution\n";
+    }
+    RiftView front{.name = options.rift_front};
+    RiftView side{.name = options.rift_side};
+    // With a side sensor the nudges include forward. Without one ("none", which no serial number
+    // contains), only right and up: enough for the upright circle.
+    const bool with_side = options.rift_side != "none";
+    std::optional<Flight> flight;
+    if (!options.bridge.empty() || options.dry_run)
+        flight.emplace(options.bridge, with_side,
+                       options.calibration.empty() ? "rift_calibration.txt" : options.calibration);
+    std::cout << "Listening for rift_view on port " << options.rift_port
+              << ". Start it with --send " << options.rift_port << ".\n";
+
+    const auto run_start = Clock::now();
+    double next_report_s = 1.0;
+    int rounds = 0;
+    cv::Mat canvas(570, 1280, CV_8UC3);
+    while (!g_stop_requested) {
+        const double now_s = seconds_since(run_start);
+        // Everything rift_view sent since the last round; the newest report per sensor counts.
+        while (const auto message = receiver->receive()) {
+            const auto sighting = lpd::parse_rift_message(*message);
+            if (!sighting) continue;
+            for (RiftView* view : {&front, &side}) {
+                if (sighting->serial.find(view->name) == std::string::npos) continue;
+                view->latest = sighting;
+                view->received_s = now_s;
+            }
+        }
+        look_rift(front, now_s);
+        look_rift(side, now_s);
+        const auto& front_marker = front.marker;
+        const auto& side_marker = side.marker;
+        ++rounds;
+        std::optional<lpd::PixelOffset> front_offset;
+        std::optional<lpd::PixelOffset> side_offset;
+        if (front_marker) front_offset = front.home.offset_of(*front_marker);
+        if (side_marker) side_offset = side.home.offset_of(*side_marker);
+        const lpd::HoldCommand command =
+            flight ? flight->update(now_s, front_offset, side_offset) : lpd::HoldCommand{};
+        const char* stage = flight && flight->in_control() ? stage_name(flight->stage()) : "remote";
+        const std::string label = flight ? flight->stage_label() : "remote";
+        const char* front_refused = flight ? flight->refused_front() : nullptr;
+        const char* side_refused = flight ? flight->refused_side() : nullptr;
+        if (front_refused) ++front.refused_count;
+        if (side_refused) ++side.refused_count;
+        const std::string front_status = rift_status(front, now_s, front_refused);
+        const std::string side_status = rift_status(side, now_s, side_refused);
+        if (log.is_open()) {
+            log << std::format("{:.3f},", now_s);
+            write_rift_columns(log, front_marker, front.home);
+            write_rift_columns(log, side_marker, side.home);
+            // The texts have no commas, so each stays one column.
+            log << std::format("{},{:.3f},{:.3f},{:.3f},{},{},{}\n", stage, command.right_mps,
+                               command.up_mps, command.forward_mps, front_status, side_status,
+                               flight ? flight->caution() : std::string{});
+        }
+        if (now_s >= next_report_s) {
+            std::cout << "front: " << front_status << "   side: " << side_status << "   " << label;
+            if (flight && !flight->caution().empty())
+                std::cout << "   (" << flight->caution() << ")";
+            std::cout << "\n";
+            next_report_s += 1.0;
+        }
+
+        canvas.setTo(cv::Scalar{20, 20, 20});
+        draw_rift_panel(canvas, 0, front, "front", front_status, front_refused, now_s);
+        draw_rift_panel(canvas, 640, side, "side", side_status, side_refused, now_s);
+        if (flight) {
+            const std::string text =
+                std::format("{}{}: right {:+.2f}, up {:+.2f}, forward {:+.2f} m/s",
+                            options.dry_run ? "DRY RUN, " : "", label, command.right_mps,
+                            command.up_mps, command.forward_mps);
+            cv::putText(canvas, text, {10, 505}, cv::FONT_HERSHEY_SIMPLEX, 0.65, {255, 255, 0}, 2);
+            if (!flight->caution().empty())
+                cv::putText(canvas, flight->caution(), {10, 532}, cv::FONT_HERSHEY_SIMPLEX, 0.6,
+                            {0, 0, 255}, 2);
+            // Green when calibrated, red when refused, for 15 s.
+            if (const auto* notice = flight->notice(now_s))
+                cv::putText(canvas, notice->text, {10, 560}, cv::FONT_HERSHEY_SIMPLEX, 0.6,
+                            notice->good ? cv::Scalar{0, 220, 0} : cv::Scalar{0, 0, 255}, 2);
+        }
+        cv::imshow(kRiftWindowName, canvas);
+        // Also paces the loop: about 50 rounds a second, close to the sensors' 46 frames.
+        const int key = cv::waitKey(20);
+        if (key == 27) break;
+        if (cv::getWindowProperty(kRiftWindowName, cv::WND_PROP_VISIBLE) < 1) break;  // closed
+        if (key == 'h' || key == 'H') {
+            for (RiftView* view : {&front, &side}) {
+                if (!view->marker) continue;
+                view->home.set(*view->marker);
+                std::cout << view->name << " home set at (" << view->marker->x_px << ", "
+                          << view->marker->y_px << ")\n";
+            }
+        }
+        if (key == ' ' && flight) {
+            if (flight->in_control()) {
+                flight->hand_back();
+            } else {
+                // No home yet: home is where the drone is now. The hold starts next round.
+                for (RiftView* view : {&front, &side}) {
+                    if (view->home.is_set() || !view->marker) continue;
+                    view->home.set(*view->marker);
+                    std::cout << view->name << " home set where the drone is now\n";
+                }
+                flight->take_control();
+            }
+        }
+        if ((key == 'c' || key == 'C') && flight) {
+            if (flight->in_control() && front_offset && (side_offset || !with_side))
+                flight->start_calibration(now_s, front_offset, side_offset);
+            else
+                std::cout << "To calibrate: take control with Space, marker green in "
+                          << (with_side ? "both sensors" : "the front sensor") << ".\n";
+        }
+        if ((key == 'v' || key == 'V') && flight)
+            flight->start_circle(now_s, lpd::CirclePlane::kVertical);
+        if ((key == 'o' || key == 'O') && flight)
+            flight->start_circle(now_s, lpd::CirclePlane::kHorizontal);
+        if ((key == 'x' || key == 'X') && flight) flight->stop_circle();
+    }
+    std::cout << "rift_view had the marker in " << front.usable_count << " of " << rounds
+              << " rounds (front), " << side.usable_count
+              << " (side). Refused by the safety checks: front " << front.refused_count << ", side "
+              << side.refused_count << " rounds\n";
     return 0;
 }
 
@@ -734,8 +1116,15 @@ int main(int argc, char** argv) {
                "                   [--side-threshold 0-255] [--side-exposure VALUE] "
                "[--frames N] [--save FILE] [--log FILE]\n"
                "                   [--no-window] [--latency --esp IP] [--bridge IP --on-site] "
-               "[--esp IP]\n";
+               "[--esp IP]\n"
+               "       lpd_tracker --rift PORT [--rift-front SERIAL] [--rift-side SERIAL] "
+               "[--log FILE]\n"
+               "                   (--bridge IP --on-site | --dry-run)\n";
         return 2;
+    }
+    if (options->rift_port != 0) {
+        std::signal(SIGINT, on_ctrl_c);
+        return run_rift(*options);
     }
     const auto names = lpd::list_cameras();
     std::cout << "Cameras:";

@@ -10,7 +10,8 @@ with a self-built light on a DJI Mini 2. Read the job posting closely: C++ is a 
 written any. Decided the project had to be built around C++.
 
 Rejected along the way: using Oculus Rift sensors for tracking (too much reverse engineering), and buying a
-research drone (budget). Tracking will use webcams following the LED itself.
+research drone (budget). Tracking will use webcams following the LED itself. (I came back to the Rift sensors
+later: see 2026-11-19 to 2026-12-02.)
 
 ## October: the light
 
@@ -300,3 +301,159 @@ for auto. `lpd_tracker --reset-cameras` now asks Windows (DirectShow) for each c
 setting, and sets each one back, on auto wherever the camera can do auto: 10 settings on the FHD, 9 on the UGREEN.
 The tracker does the same at exit. Whether exposure is really on auto afterwards can't be read through OpenCV; that
 is checked by looking at the cameras in another app.
+
+## 2026-11-19 to 2026-12-02: back to the Oculus Rift sensors, after all
+
+At the start I had ruled out the Oculus Rift sensors as too much reverse engineering. Weeks of webcams changed
+my mind. A webcam only finds the drone while the painting LED is on, and a light painting has gaps where it is off.
+In a dim room the webcams mixed up the LED with its reflection and with lamps, the side camera saw the LED in only
+31% of its pictures, and the detector that looked for the drone itself wandered off. Motion-capture studios solve
+this with infrared: markers that only infrared cameras see, in a picture where everything else is black. The two
+Rift CV1 sensors I already had are exactly such cameras. So I tried them, as a separate experiment on its own branch
+(`experiment/rift-sensor`), so the tracker would not depend on it until it worked. The full day-by-day notes are in
+that branch's `experiments/rift-sensor/README.md`.
+
+Getting a picture out of them:
+- To Windows a Rift sensor is not a webcam: it uses Oculus's own driver, so OpenCV can't open it. An open-source
+  driver showed how it streams: 1280 x 960 grey pictures over USB 3, with a filter that blocks visible light.
+- The first driver swap (WinUSB) opened the sensor, but every picture transfer failed with "the parameter is
+  incorrect", a known Windows problem. With the libusbK driver instead, the first pictures came: nearly black, only
+  daylight through a window showed up.
+- A TV remote's infrared LED showed up bright on both sensors, also from further away. So did an ordinary light
+  bulb, because a bulb gives off mostly infrared. The sensors see only infrared; the job became recognising *my*
+  light among other infrared sources.
+
+Telling the marker apart, the way Oculus does it with its LEDs: a rhythm.
+- An infrared LED on the ESP32, inside a ping-pong ball so it glows in every direction, blinks 200 ms on and 50 ms
+  off, four times a second. A lamp or the sun doesn't do that.
+- The finder looks for a spot that swings at exactly 4 Hz for 1.5 s. A first version missed it now and then: the
+  blink's overtones leaked into the check for 6 Hz. A longer window fixed that.
+- Once found, a follower keeps up with it from picture to picture: predict where it will be, look only there, and at
+  every expected blink check that it really went dark.
+- On the real sensor the follower first got stuck on another spot and kept it forever. The bug: during a blink it
+  didn't look, and counted that as a blink, so a lamp could never be caught. Now it checks, a spot that stays bright
+  through 3 blinks is dropped as a lamp, and a new spot only counts ("confirmed") after 2 real blinks. A made-up
+  test, the lamp trap, hides the marker next to a steady lamp: the follower lets go of the lamp within 0.73 s.
+- A recorder saves the raw pictures, so a loss can be replayed picture by picture instead of guessed.
+
+The last surprise was not in the code. With both sensors running, one picture froze. Each sensor sends about 60
+MB/s on a fixed schedule, and both were on the same USB controller: the second took the first one's room. On two
+different controllers both ran at about 46 pictures a second. Lesson: one sensor per USB controller.
+
+By 2 December both sensors followed the blinking marker live. Everything from 3 December on flies on them.
+
+## 2026-12-03: a circle around home, steered by the Rift sensors (not flown yet)
+
+The two Oculus Rift sensors now follow the blinking IR marker (see the `experiment/rift-sensor` branch). To fly on
+them, `rift_view --send PORT` reports the marker in every picture over UDP on this computer, and
+`lpd_tracker --rift PORT` steers on those reports instead of on the webcams. The front sensor (serial ending QQ)
+faces the drone, the side sensor (EE) looks from the side. Only a marker that is found, has proved it blinks, and
+was reported in the last 0.15 s may steer; anything else means hover in that direction.
+
+New in the flight steps: from holding home, V flies one upright circle (right and up) and O one flat circle (right
+and forward, which needs the side sensor). 30 cm radius, about 24 s per lap: the speed rises over 4 s, stays at
+about 9 cm/s, and falls again over 4 s, so the drone is never asked for a jump. Home is on the circle, so it starts
+and ends there. Each direction flies the circle point's own speed plus a correction toward where that point is
+now. If a sensor the circle needs loses the marker, the circle stops and the drone holds home. `--dry-run` goes
+through all the steps without a drone.
+`--rift-side none` flies on the front sensor alone: right and up only, enough for the upright circle.
+
+Tested: 118 automated tests pass, including the circle (it ends at home, no speed jumps, never faster than the top
+speed) and the circling stage. On the bench, `rift_view` and the tracker talked to each other: the tracker received
+the front sensor's reports. Those stayed "searching" for the whole 15 s check, never a confirmed marker; why was not
+checked. So nothing has been steered on a Rift sensor yet, and nothing has flown.
+
+What went wrong: after the sensors were moved for the drone setup, the side sensor (EE) came up at USB 2 speed and
+could not be opened. Not yet checked whether a USB 3 port fixes it.
+
+## 2026-12-03, evening: first flight on the Rift sensors, and a climb into the ceiling
+
+The side sensor was back at USB 3 after unplugging it and plugging it in again. Then the first flight steered by the
+two Rift sensors, indoors. While flying, both sensors saw the marker in every logged frame.
+
+- The nudge checks passed: 197 px per metre right and 312 up in the front sensor, 372 forward in the side sensor.
+- Holding home worked: from about 85 cm away it was back in about 3 s, then stayed within about 10 cm sideways
+  and 5 cm in height for 14 s.
+- The flat circle followed its path for about 10 s, to within about 3 cm halfway round. Then the front sensor's
+  marker jumped 60 px in one frame, faster than the drone can move, and was lost. The circle stopped and the drone
+  held home, as designed.
+- The upright circle went wrong 1 s in. The front sensor's marker jumped 40 px in one frame and then 90 px sideways,
+  while the side sensor saw the drone not move at all: the front sensor was following another bright spot. That spot
+  looked 25 cm below home, so the code steered up at the full 0.2 m/s. The side sensor saw the drone climb about
+  1.5 m, toward the ceiling, until it was taken over with the remote.
+- On a second try the up nudge did not show up as expected, so it was refused. The cause was not found.
+- The drone drifted a lot in the stages where the code does not steer at all: hovering before the nudges (48 s) and
+  after the refused nudge (27 s).
+
+Changes after this flight, tests only, not flown yet:
+- Space now holds home straight away (home is where the drone is, if H did not set it), as long as a calibration is
+  known. C flies a calibration: 30 cm out and back in each direction, twice, measuring every move in both sensors.
+  The four moves of one direction must agree, or it is refused. It is saved, so the next flight can hold from the
+  start. Before the first calibration the drone only hovers.
+- Three safety checks: a marker that jumps farther than the drone can move is not trusted; neither is one more than
+  80 cm from home; and if the two sensors disagree on the height by more than 15 cm, neither is trusted. In each
+  case those directions hover. The positions from the climb are now tests. 126 automated tests pass.
+- The root cause, what the front sensor jumped to, is not known yet.
+
+## 2026-12-03, late: the first calibration was refused, and a better order
+
+The first try of C. The calibration flew its full 50 s and was then refused, so nothing was saved and the drone
+only hovered afterwards, drifting away. Before C it had also only hovered: with no calibration yet, the code sent
+zero speed and the drone held itself.
+
+Why it was refused: nothing held the drone between the moves, and it drifted about 1 m backward and 45 cm to the
+left during the calibration. That drift made every move to the left look bigger than every move to the right (75
+and 119 px against about 122 px), and the check wanted all four within 30% of their average. The moves themselves
+were good: paired, out with back, the drift cancels and the rounds agree (right 332 and 402 px/m, up 261 and 239,
+forward 344 and 350). The front sensor also lost the marker twice for 2 to 3 s while the drone moved left, as in
+the flight before.
+
+The new order, from an idea while flying: always start from home. Right, back home, left, back home; up, back home,
+down, back home; forward, back home, backward, back home. The first move of a direction is enough to fly back home
+(even 20% off, the drone still gets there, only faster or slower). The two moves of a direction must agree, and their
+average cancels a steady drift. Directions already measured are held at home the whole time. The result is shown on
+screen, green when calibrated, red with the reason when refused. 128 automated tests pass, including a drone pushed
+by a steady 2 cm/s drift and one that stops answering on the way home. Not flown yet.
+
+## 2026-12-03, night: the calibration worked, and both circles stopped halfway
+
+The third flight of the day, with the new calibration from home. It worked: right -270 px/m and up -318 in the
+front sensor, forward -289 and up -267 in the side sensor. Then Space, and the drone held home steadily.
+
+Both circles, upright (V) and flat (O), followed their path to within 5 to 8 cm, and both stopped after about 11 s,
+halfway round. The cause was the height check, not the drone. Halfway round, the drone is 60 cm from home and that
+much closer to the side sensor, so the side sensor sees heights bigger than at home. The two sensors then disagreed
+by 15 cm on the height, exactly the limit, and the check refused both. Measured from this flight: the disagreement
+grows from under 3 cm near home to 15 cm at 65 cm from home, about 0.23 cm for every centimetre away.
+
+Watching the tracker window, the marker there sometimes dropped out while rift_view's own pictures showed it fine.
+The log showed the front sensor's marker missing in 15.5% of the rounds while the code steered (side: 1.9%), in
+gaps of up to 12 s. Comparing each gap with what the jump check allowed:
+- 3 of the 12 longest gaps were the jump check. Once it had refused the marker, the drone moved away from the last
+  trusted spot faster than the allowance grew (30 px/s, about 10 cm/s), so it kept refusing. Worse, after one 12 s
+  gap it accepted a spot 350 px away and remembered it as the drone. The fence refused that spot, but the jump check
+  had already moved there, and refused the real marker for another 11 s.
+- The other 9 were most likely lost in rift_view itself, before the tracker; the log can't tell for sure. A likely
+  reason: the follower drops a marker that stays bright through 3 expected blinks, as a lamp would, and ignores
+  that place for 5 s. Several gaps lasted 1 to 5 s.
+
+Changes after this flight, tests only, not flown yet:
+- The height check allows for perspective: 10 cm, plus 25 cm for every metre from home sideways or forward.
+- The jump check moved into the flight logic and only remembers a position that passed every check, so a wrong spot
+  never becomes the place to compare with. Its allowance grows at 60 px/s (about 20 cm/s, the hold's top speed) up
+  to 150 px at most, however long it waits. It starts fresh whenever Space takes control. It also checks during the
+  calibration, but not while the remote flies. If the drone drifts more than 150 px while not trusted, it stays
+  refused: hand back with Space and take control again with Space.
+- The screen and the log say why: per sensor (marker, searching, checking the blink, not trusted and why) and the
+  caution text. When a circle ends, the reason stays on screen for 15 s: done, stopped with X, or which sensor
+  stopped it.
+- rift_view: a confirmed marker may now miss 12 blinks in a row (3 s) instead of 3. A blink can be missed for
+  other reasons than a lamp, such as a lost picture or the drone's own infrared next to the marker. A spot found
+  again away from where it should be loses its confirmation and has to prove it blinks, so a lamp it slid onto
+  still gets dropped. New checks: a marker missing 2, 4 or 8 of every few blinks is kept (the old rule dropped it at
+  4), and one that stops blinking for good is still dropped, after 2.8 s.
+- Blinking faster was considered and not done. The sensors take about 46 pictures a second; a light that blinks
+  faster than that looks steadily on to them, and the blink is the only thing that tells the marker apart from
+  lamps and the drone's own infrared.
+- rift_view prints once a second how often each sensor lost the marker and how often as a lamp.
+- 139 automated tests pass, and all rift_view checks.

@@ -33,4 +33,10 @@ struct HoldParams {
 // picture in that same direction.
 double hold_speed(const HoldParams& params, const AxisScale& scale, double offset_px);
 
+// The speed in one direction that keeps the drone on a moving target: the target's own speed,
+// plus a correction toward where the target is now. target_m is measured from home, in metres.
+// hold_speed is this with a target that stays at home.
+double track_speed(const HoldParams& params, const AxisScale& scale, double offset_px,
+                   double target_m, double target_mps);
+
 }  // namespace lpd
