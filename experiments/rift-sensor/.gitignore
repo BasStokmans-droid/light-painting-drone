@@ -1,0 +1,5 @@
+# libusb is downloaded by hand (see README), not kept in git.
+third_party/
+
+# Recordings of raw sensor pictures (rift_view, C key): large, and of a room.
+*.rec
