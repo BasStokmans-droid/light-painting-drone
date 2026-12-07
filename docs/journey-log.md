@@ -242,3 +242,17 @@ LED is out. It only trusts the drone after 15 frames of seeing both, ignores mov
 was, and never learns from a candidate far from the LED.
 
 - 7 tests, no camera involved yet. The drone detector it needs comes next.
+
+## 2026-11-19: finding the drone itself when the LED is out (no flight yet)
+
+In a dim room, G now has each camera learn the empty room: the average of about a second of frames, with the drone
+out of the picture. After that, `MotionDetector` finds the drone as what differs from that empty room, and
+`PositionFusion` lets it stand in for the LED when the LED is out, moved by the learned offset between the drone's
+centre and its LED. The background stays fixed after learning; learning it all the time would slowly make a hovering
+drone part of the room. While holding, the hold may steer on the drone; the nudges still only measure on the LED.
+The code for the front and side cameras, which had been written twice, is now one function per camera.
+
+- 85 engine tests pass, 6 of them for the detector, on generated pictures only. Not yet tried with the real cameras.
+- Infrared, tried with a TV remote: the UGREEN showed a flicker only very close to the lens, so its filter blocks most
+  infrared. At a brighter setting it also sees the painting LED and the room, so infrared would need cameras that
+  block visible light. Put on hold; the dim room with drone detection works with the cameras we have.
