@@ -264,3 +264,31 @@ switches auto exposure back on with two flags at once, and the FHD's driver igno
 each camera's exposure before it changes anything, puts that value back first, and only then asks for auto. Checked:
 a second run reads back the value the first run restored. For a camera that is already stuck, `--camera-settings
 NAME` opens the driver's own settings window, to switch auto exposure on by hand.
+
+## 2026-11-19: first test of the drone detector, and why it wandered off
+
+First try with real cameras, in a dim room, the drone held by hand. When the LED went off, the blue DRONE circle did
+appear where the LED had been. But it also jumped to things in the room, and with the LED off for a long time it
+wandered off the drone completely. The log showed the deeper cause: the LED finder itself was jumping between three
+bright spots. At exposure -8 (needed so the cameras can see the drone in a dim room), a lamp and the LED's reflection
+on the floor count as light too, and the reflection was picked as "the LED". Everything learned from that was wrong.
+
+Fixed in four steps:
+- `LedLock` decides which bright spot is the LED. Spots already bright in the empty room are lamps. Once locked onto
+  the LED, the choice may only move a little per frame, so the reflection can't take over. After a dark stretch it
+  takes the spot nearest to where the drone was.
+- The drone detector now only counts what got darker than the empty room: the dark drone, not the floor and walls
+  the LED lights up.
+- The drone may stand in for the LED for at most about 2 s. Longer, and following the nearest moving thing frame
+  after frame can wander off; then it's lost, which means hover.
+- 93 engine tests pass, on generated pictures. Not yet tried again with the real cameras.
+- Limit: if the tracker locks onto the reflection at the very start, it keeps following that. Check the orange cross
+  is on the LED itself when pressing H.
+- Second hand test: still on the floor. With the drone standing on the floor, the reflection is right below the LED
+  (about 60 px) and the brighter of the two, so the first pick went to the reflection and the lock kept it there. The
+  DRONE circle was off by the same mistake: the detector did find the drone, but the offset to the LED was learned
+  from the reflection. New rule: a floor reflection is always below its light, so of two spots roughly above each
+  other, the lower one is skipped (a lamp from the empty room never counts as that light). 95 tests pass, including
+  the positions from this test; not yet tried again on the cameras.
+- The side camera was very dark during the run: the FHD counts exposure differently, so -8 there is much darker than
+  on the UGREEN. It needs its own `--side-exposure`.

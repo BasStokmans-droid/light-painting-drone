@@ -2,6 +2,7 @@
 
 #include <opencv2/core.hpp>
 #include <optional>
+#include <vector>
 
 namespace lpd {
 
@@ -18,8 +19,14 @@ struct LedDetection {
     int area_px = 0;  // number of bright pixels
 };
 
-// Finds the LED light in one BGR camera frame. Returns nothing if no light passes the checks.
-// Pure image processing with no camera involved, so it can be tested on generated images.
+// Every bright spot in one BGR camera frame that passes the size checks, brightest first. In a dim
+// room there can be more than one: the LED, its reflection on the floor, a lamp.
+std::vector<LedDetection> find_led_candidates(const cv::Mat& bgr_frame,
+                                              const TrackerConfig& config = {});
+
+// Finds the LED light in one BGR camera frame: the brightest candidate. Returns nothing if no light
+// passes the checks. Pure image processing with no camera involved, so it can be tested on
+// generated images.
 std::optional<LedDetection> find_led(const cv::Mat& bgr_frame, const TrackerConfig& config = {});
 
 }  // namespace lpd

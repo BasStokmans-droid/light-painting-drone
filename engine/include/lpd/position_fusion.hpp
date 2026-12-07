@@ -16,10 +16,11 @@ struct FusedPosition {
 };
 
 struct FusionParams {
-    double learn_rate = 0.1;      // how fast the LED-to-drone offset follows new measurements
-    int frames_to_trust = 15;     // both seen this often before the drone may stand in for the LED
-    double max_led_gap_px = 150;  // a drone candidate further from the LED than this is not it
-    double max_jump_px = 60;      // between frames; further means another moving thing
+    double learn_rate = 0.1;       // how fast the LED-to-drone offset follows new measurements
+    int frames_to_trust = 15;      // both seen this often before the drone may stand in for the LED
+    double max_led_gap_px = 150;   // a drone candidate further from the LED than this is not it
+    double max_jump_px = 60;       // between frames; further means another moving thing
+    int max_stand_in_frames = 60;  // about 2 s at 30 fps: longer without the LED is "lost"
 };
 
 // Decides, for one camera, where the LED is. If the camera sees the LED, that's the answer. If not,
@@ -46,6 +47,7 @@ class PositionFusion {
     FusionParams params_;
     PixelOffset offset_;  // LED minus drone centre, averaged
     int both_seen_ = 0;
+    int standing_in_ = 0;              // frames in a row the drone has stood in for the LED
     std::optional<PixelOffset> last_;  // the last position given out
 };
 
