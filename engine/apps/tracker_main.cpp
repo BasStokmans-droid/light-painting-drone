@@ -2,11 +2,14 @@
 //
 // Live view:   lpd_tracker [--camera N] [--threshold 0-255] [--exposure VALUE] [--frames N]
 //                          [--save FILE] [--log FILE] [--no-window] [--bridge IP --on-site]
+//                          [--esp IP]
 // Delay test:  lpd_tracker --latency --esp IP   (time from "LED on" to "camera sees it")
 //
 // Without --bridge it reads the camera only, and with --latency switches the light.
-// With --bridge it steers the drone sideways: Space takes control from the remote or hands it
-// back, N nudges right, checks how the LED moved, and then holds home.
+// With --bridge it steers the drone: Space takes control from the remote or hands it back, N
+// nudges right and then up, checks how the LED moved each time, and then holds home.
+// With --esp, B switches the light off for a moment, like the gap between two strokes. In the
+// dark the tracker guesses where the LED is and keeps steering on that guess.
 // Stop with Esc, the window's close button or Ctrl+C: all three hand the camera back on auto
 // exposure. A crash or killing the process does not.
 
@@ -29,6 +32,7 @@
 
 #include "lpd/bridge_link.hpp"
 #include "lpd/color.hpp"
+#include "lpd/dark_predictor.hpp"
 #include "lpd/hold_session.hpp"
 #include "lpd/home_point.hpp"
 #include "lpd/led_tracker.hpp"
@@ -55,7 +59,10 @@ constexpr std::uint16_t kEspPort = 4210;
 constexpr int kLatencyTrials = 20;
 constexpr auto kLatencyTimeout = std::chrono::seconds(2);
 constexpr auto kDarkSettle = std::chrono::milliseconds(700);
-const char* const kWindowName = "LED tracker (H home, Space control, N nudge, Esc quits)";
+constexpr lpd::Rgbw kLedWhite{0, 0, 0, 255};
+constexpr double kBlankTime_s = 1.0;      // B: how long the light stays off
+constexpr double kReacquireTime_s = 0.5;  // after the light is back on, the camera needs a moment
+const char* const kWindowName = "LED tracker (H home, Space control, N nudge, B dark, Esc quits)";
 
 struct Options {
     int camera = 0;
@@ -169,10 +176,14 @@ const char* stage_name(lpd::HoldStage stage) {
     switch (stage) {
         case lpd::HoldStage::kHovering:
             return "hovering";
-        case lpd::HoldStage::kNudging:
-            return "nudging";
-        case lpd::HoldStage::kSettling:
-            return "settling";
+        case lpd::HoldStage::kNudgingRight:
+            return "nudging right";
+        case lpd::HoldStage::kSettlingRight:
+            return "settling right";
+        case lpd::HoldStage::kNudgingUp:
+            return "nudging up";
+        case lpd::HoldStage::kSettlingUp:
+            return "settling up";
         case lpd::HoldStage::kHolding:
             return "holding";
         case lpd::HoldStage::kRefused:
@@ -181,8 +192,8 @@ const char* stage_name(lpd::HoldStage stage) {
     return "?";
 }
 
-// The drone side of the tracker, only with --bridge. While it has control it sends a sideways
-// speed every frame. Its destructor hands control back to the remote, whichever way run_live ends.
+// The drone side of the tracker, only with --bridge. While it has control it sends the speeds
+// every frame. Its destructor hands control back to the remote, whichever way run_live ends.
 class Flight {
   public:
     explicit Flight(const std::string& tablet_ipv4) : bridge_(tablet_ipv4) {}
@@ -200,7 +211,7 @@ class Flight {
 
     void hand_back() {
         if (!in_control_) return;
-        bridge_.send_right_speed(0.0);
+        bridge_.send_speed(0.0, 0.0);
         for (int i = 0; i < 3; ++i) bridge_.virtual_stick(false);  // UDP can lose one
         in_control_ = false;
         std::cout << "Virtual Stick off: the remote steers.\n";
@@ -210,13 +221,23 @@ class Flight {
         session_.start_nudge(now_s, offset);
     }
 
-    // Sends this frame's speed and returns it, for the screen and the log.
-    double update(double now_s, const std::optional<lpd::PixelOffset>& offset) {
-        if (!in_control_) return 0.0;
-        const double right_mps = session_.update(now_s, offset);
-        bridge_.send_right_speed(right_mps);
+    // A command as the camera will see it, in pixels per second. Zero for a direction whose
+    // scale is not measured yet.
+    lpd::PixelVelocity in_pixels(const lpd::HoldCommand& command) const {
+        lpd::PixelVelocity velocity;
+        if (session_.right_scale())
+            velocity.x_px_s = command.right_mps * session_.right_scale()->px_per_m;
+        if (session_.up_scale()) velocity.y_px_s = command.up_mps * session_.up_scale()->px_per_m;
+        return velocity;
+    }
+
+    // Sends this frame's speeds and returns them, for the screen and the log.
+    lpd::HoldCommand update(double now_s, const std::optional<lpd::PixelOffset>& offset) {
+        if (!in_control_) return {};
+        const lpd::HoldCommand command = session_.update(now_s, offset);
+        bridge_.send_speed(command.right_mps, command.up_mps);
         if (session_.stage() != shown_stage_) report_new_stage();
-        return right_mps;
+        return command;
     }
 
   private:
@@ -224,10 +245,11 @@ class Flight {
         shown_stage_ = session_.stage();
         std::cout << "Now " << stage_name(shown_stage_);
         if (shown_stage_ == lpd::HoldStage::kHolding)
-            std::cout << ": nudge check passed, " << session_.scale()->px_per_m_right
-                      << " px per metre to the right";
+            std::cout << ": nudge checks passed, " << session_.right_scale()->px_per_m
+                      << " px per metre right, " << session_.up_scale()->px_per_m
+                      << " px per metre up";
         if (shown_stage_ == lpd::HoldStage::kRefused)
-            std::cout << ": the LED did not move sideways enough, so it only hovers";
+            std::cout << ": the LED did not move the way the nudge asked, so it only hovers";
         std::cout << "\n";
     }
 
@@ -239,7 +261,8 @@ class Flight {
 
 // One CSV line per frame. An empty cell means "no value": no LED in view, or no home set yet.
 void write_log_line(std::ofstream& log, double time_s, const std::optional<lpd::LedDetection>& led,
-                    const lpd::HomePoint& home, std::string_view stage, double right_mps) {
+                    const lpd::HomePoint& home, std::string_view stage,
+                    const lpd::HoldCommand& command, const lpd::DarkPredictor& predictor) {
     log << std::format("{:.3f},{},", time_s, led ? 1 : 0);
     if (led) {
         log << std::format("{:.1f},{:.1f},", led->x_px, led->y_px);
@@ -254,12 +277,27 @@ void write_log_line(std::ofstream& log, double time_s, const std::optional<lpd::
     } else {
         log << ',';
     }
-    log << std::format(",{},{:.3f}\n", stage, right_mps);
+    log << std::format(",{},{:.3f},{:.3f},", stage, command.right_mps, command.up_mps);
+    const auto guess = predictor.position();
+    if (predictor.guessing() && guess) {
+        log << std::format("1,{:.1f},{:.1f}\n", guess->x_px, guess->y_px);
+    } else {
+        log << "0,,\n";
+    }
 }
 
-// What the tracker does with the drone, under the offset: the stage and the speed it sends.
-void draw_flight(cv::Mat& frame, std::string_view stage, double right_mps) {
-    const std::string text = std::format("{}, right {:+.2f} m/s", stage, right_mps);
+// The guess while the LED can't be seen: a magenta circle where the tracker thinks it is.
+void draw_guess(cv::Mat& frame, const lpd::DarkPredictor& predictor) {
+    const auto guess = predictor.position();
+    if (!predictor.guessing() || !guess) return;
+    const cv::Point centre{static_cast<int>(guess->x_px), static_cast<int>(guess->y_px)};
+    cv::circle(frame, centre, 32, {255, 0, 255}, 2);
+}
+
+// What the tracker does with the drone, under the offset: the stage and the speeds it sends.
+void draw_flight(cv::Mat& frame, std::string_view stage, const lpd::HoldCommand& command) {
+    const std::string text =
+        std::format("{}, right {:+.2f}, up {:+.2f} m/s", stage, command.right_mps, command.up_mps);
     cv::putText(frame, text, {20, 120}, cv::FONT_HERSHEY_SIMPLEX, 0.9, {255, 255, 0}, 2);
 }
 
@@ -279,10 +317,18 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
             std::cerr << "Could not open the log file " << options.log << ".\n";
             return 1;
         }
-        log << "time_s,found,x_px,y_px,home_set,offset_x_px,offset_y_px,stage,right_mps\n";
+        log << "time_s,found,x_px,y_px,home_set,offset_x_px,offset_y_px,stage,right_mps,up_mps,"
+               "guessing,guess_x_px,guess_y_px\n";
     }
     std::optional<Flight> flight;
     if (!options.bridge.empty()) flight.emplace(options.bridge);
+    std::optional<lpd::UdpLedLink> light;
+    if (!options.esp.empty()) light.emplace(options.esp, kEspPort);
+    lpd::DarkPredictor predictor;
+    lpd::PixelVelocity sent_px_s;           // last frame's command, as the camera sees it
+    std::optional<double> light_back_at_s;  // while the light is off for B
+    bool light_coming_back = false;         // B is over: switching the light on again
+    double steer_on_guess_until_s = -1.0;   // B: the hold may use the guess until then
 
     while ((options.frames == 0 || frame_count < options.frames) && !g_stop_requested) {
         if (!camera.read(frame) || frame.empty()) {
@@ -294,11 +340,43 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
         ++window_frames;
         if (led) ++detected_count;
         const double now_s = seconds_since(run_start);
+        const bool planned_dark = now_s < steer_on_guess_until_s;
+        if (light_back_at_s && now_s >= *light_back_at_s) {
+            light_back_at_s.reset();
+            light_coming_back = true;
+        }
+        // Light on again: resend every frame until the camera sees it, because UDP can lose one.
+        if (light_coming_back) {
+            light->send(kLedWhite);
+            if (led || !planned_dark) light_coming_back = false;
+        }
+
+        const auto guess_before = predictor.guessing() ? predictor.position() : std::nullopt;
+        std::optional<lpd::PixelOffset> seen;
+        if (led) seen = lpd::PixelOffset{led->x_px, led->y_px};
+        predictor.update(now_s, seen, sent_px_s);
+        if (planned_dark && guess_before && seen)
+            std::cout << std::format("LED back: the guess was {:.0f} px off in x, {:.0f} in y\n",
+                                     seen->x_px - guess_before->x_px,
+                                     seen->y_px - guess_before->y_px);
+
+        // Steer on what the camera sees. In a planned dark stretch while holding, steer on the
+        // guess instead. Never during the nudges: their checks must only see real positions.
+        // An unexpected loss still means hover.
+        const bool holding =
+            flight && flight->in_control() && flight->stage() == lpd::HoldStage::kHolding;
         std::optional<lpd::PixelOffset> offset;
-        if (led) offset = home.offset_of(*led);
-        const double right_mps = flight ? flight->update(now_s, offset) : 0.0;
+        if (led) {
+            offset = home.offset_of(*led);
+        } else if (planned_dark && holding && predictor.position()) {
+            const auto guess = *predictor.position();
+            offset = home.offset_of({guess.x_px, guess.y_px, 0});
+        }
+        const lpd::HoldCommand command =
+            flight ? flight->update(now_s, offset) : lpd::HoldCommand{};
+        if (flight) sent_px_s = flight->in_pixels(command);
         const char* stage = flight && flight->in_control() ? stage_name(flight->stage()) : "remote";
-        if (log.is_open()) write_log_line(log, now_s, led, home, stage, right_mps);
+        if (log.is_open()) write_log_line(log, now_s, led, home, stage, command, predictor);
 
         const double elapsed = seconds_since(window_start);
         if (elapsed >= 1.0) {
@@ -314,7 +392,8 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
         if (options.window) {
             draw_detection(frame, led);
             draw_home(frame, home, led);
-            if (flight) draw_flight(frame, stage, right_mps);
+            draw_guess(frame, predictor);
+            if (flight) draw_flight(frame, stage, command);
             cv::imshow(kWindowName, frame);
             const int key = cv::waitKey(1);
             if (key == 27) break;
@@ -330,13 +409,26 @@ int run_live(cv::VideoCapture& camera, const Options& options) {
                     flight->take_control();
             }
             if ((key == 'n' || key == 'N') && flight) {
-                if (flight->in_control() && offset)
+                if (flight->in_control() && led && offset)  // the camera's view, never a guess
                     flight->start_nudge(now_s, *offset);
                 else
                     std::cout
                         << "To nudge: set home with H, take control with Space, LED in view.\n";
             }
+            if ((key == 'b' || key == 'B') && !light_back_at_s) {
+                if (light) {
+                    light->send(lpd::kLedOff);
+                    light_back_at_s = now_s + kBlankTime_s;
+                    steer_on_guess_until_s = now_s + kBlankTime_s + kReacquireTime_s;
+                    std::cout << "Light off for " << kBlankTime_s << " s: steering on the guess.\n";
+                } else {
+                    std::cout << "B needs --esp IP, so the tracker can switch the light.\n";
+                }
+            }
         }
+    }
+    if (light_back_at_s || light_coming_back) {  // stopped while dark: light back on
+        for (int i = 0; i < 3; ++i) light->send(kLedWhite);
     }
     std::cout << "LED found in " << detected_count << " of " << frame_count << " frames\n";
     if (!options.save.empty() && !frame.empty()) {
@@ -362,7 +454,6 @@ bool settle_dark(cv::VideoCapture& camera, const Options& options, lpd::UdpLedLi
 
 int run_latency(cv::VideoCapture& camera, const Options& options) {
     lpd::UdpLedLink light(options.esp, kEspPort);
-    const lpd::Rgbw white{0, 0, 0, 255};
     std::vector<double> delays_ms;
     cv::Mat frame;
 
@@ -372,7 +463,7 @@ int run_latency(cv::VideoCapture& camera, const Options& options) {
             continue;
         }
         const auto start = Clock::now();
-        light.send(white);
+        light.send(kLedWhite);
         bool seen = false;
         while (Clock::now() - start < kLatencyTimeout && !seen) {
             seen = camera.read(frame) && lpd::find_led(frame, options.tracker).has_value();
@@ -407,7 +498,7 @@ int main(int argc, char** argv) {
     if (!options) {
         std::cerr << "Usage: lpd_tracker [--camera N] [--threshold 0-255] [--exposure VALUE] "
                      "[--frames N] [--save FILE] [--log FILE] [--no-window] [--latency --esp IP]\n"
-                     "                   [--bridge IP --on-site]\n";
+                     "                   [--bridge IP --on-site] [--esp IP]\n";
         return 2;
     }
     cv::VideoCapture camera;
