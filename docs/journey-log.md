@@ -292,3 +292,11 @@ Fixed in four steps:
   the positions from this test; not yet tried again on the cameras.
 - The side camera was very dark during the run: the FHD counts exposure differently, so -8 there is much darker than
   on the UGREEN. It needs its own `--side-exposure`.
+
+## 2026-11-19: cameras back to factory settings, through Windows
+
+Putting the exposure value back still left the FHD Camera on a fixed setting, because it ignores OpenCV's request
+for auto. `lpd_tracker --reset-cameras` now asks Windows (DirectShow) for each camera's factory value of every
+setting, and sets each one back, on auto wherever the camera can do auto: 10 settings on the FHD, 9 on the UGREEN.
+The tracker does the same at exit. Whether exposure is really on auto afterwards can't be read through OpenCV; that
+is checked by looking at the cameras in another app.
