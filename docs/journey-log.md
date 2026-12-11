@@ -457,3 +457,54 @@ Changes after this flight, tests only, not flown yet:
   lamps and the drone's own infrared.
 - rift_view prints once a second how often each sensor lost the marker and how often as a lamp.
 - 139 automated tests pass, and all rift_view checks.
+
+## 2026-12-11: the circle in a simulated room, a flight box and paths (simulation only)
+
+The drone and tablet were charging, so the circle went into simulation first. Nothing in this entry has flown.
+
+The simulated room (`lpd_flight_sim`) runs the real flight code against a drone and two sensors modelled on the
+flight of 3 December:
+- The drone: speed commands arrive after about 0.2 s and the speed follows in about 0.35 s. On top of that come
+  slow gusts of about 2 cm/s, the drift the logs showed with zero command. Both were fitted to the logged flights.
+- The sensors: two pinhole cameras, with the side sensor about 2.5 m to the left and about 0.47 m above home.
+  That position was fitted so the height disagreement matches what the real sensors saw during both circles. A
+  tape measure would give better numbers. Picture noise and missed markers are modelled on the log as well.
+- Without gusts, the simulated calibration gives the same scales as the real one: 272 px/m right, 320 up and
+  288 forward.
+
+It reproduced the error of 3 December. With the old height check, the upright circle stopped at about 12 s on
+"front sensor disagreed on the height", far to the left, as the real one did at about 11 s.
+
+It also showed what stopped most circles once that check was fixed: short marker losses, a missed blink or a lost
+picture. In 20 gusty flights, only 13 of 40 circles finished. Changes:
+- A loss of up to 1 s: the circle carries on at its own speed without correction. A longer loss: the circle waits
+  in place and goes on when the marker is back. It stops only after 6 s without the marker.
+- A circle only starts within 10 cm of home. After the height alarm, the drone hovers where it is, because both
+  sensors are distrusted. The next circle would then start from that wrong place.
+
+New on Bas's request:
+- **Flight box**, like the boundary drawn for a VR headset. With the motors off, B starts recording: carry the drone
+  along the edges of the space it may use, low and high, then press B again. The box is saved to
+  `flight_box.txt`. From then on the code never steers closer than 15 cm to its edges. That includes the
+  calibration moves. A circle or path that doesn't fit is refused. Points farther than the 80 cm fence are not
+  recorded, so a stray reflection can't stretch the box.
+- **Paths**: timed points from home in a text file (`paths/square.txt`, an upright 40 cm square), flown with P. A
+  circle is now one kind of path. A path is refused if it asks for more than 15 cm/s, doesn't start at home, or
+  needs a sensor that doesn't see the marker.
+
+Simulation results:
+
+| Room | Calibrations that worked | Circles and paths finished | Worst distance from the line |
+|---|---|---|---|
+| Calm (no gusts, noise or losses), 10 flights | 10 of 10 | 30 of 30 | 4.5 cm |
+| Gusty, 40 flights | 38 of 40 | 91 of 114 | 22.7 cm |
+
+In calm air the square was drawn to within 3 cm on average. In gusty air, the calibration itself comes out 18% off
+on average in its worst direction. The circle is then flown that much bigger, and far from home the height alarm
+stops it. Calibrating with 50 cm moves at 20 cm/s brought this down to 13%, and 103 of 117 finished. That isn't
+the default: a 50 cm move down from home may come close to the floor, so it needs a decision first.
+
+Caveats: the simulated drone holds home more steadily than the real one did (about 2.3 cm rms against 4.5 cm
+sideways). The box edges far from home are measured with home's scales, so they can be about 10 cm off.
+
+154 automated tests pass. They include both circles in the simulated room and the box and path checks.

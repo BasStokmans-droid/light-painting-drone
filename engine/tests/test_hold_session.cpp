@@ -415,3 +415,12 @@ TEST(PathText, ReadsPointsAndSkipsNotes) {
     EXPECT_DOUBLE_EQ(path->waypoints[1].position_m.z, 0.3);
     EXPECT_FALSE(lpd::path_from_text("0 0 0\n").has_value());
 }
+
+TEST(HoldSession, TheCalibrationStaysInsideTheFlightBox) {
+    // The first calibration move goes right; the box's right edge is 10 cm from home, within
+    // the 15 cm margin already: no speed right.
+    auto session = holding();
+    session.set_box({{-1.0, -1.0, -1.0}, {0.1, 1.0, 1.0}});
+    ASSERT_TRUE(session.start_calibration(0.0, lpd::PixelOffset{}, lpd::PixelOffset{}));
+    EXPECT_EQ(session.update(0.1, lpd::PixelOffset{}, lpd::PixelOffset{}).right_mps, 0.0);
+}

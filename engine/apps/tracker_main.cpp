@@ -50,6 +50,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdint>
 #include <format>
@@ -486,8 +487,13 @@ class Flight {
     lpd::HoldCommand update(double now_s, const std::optional<lpd::PixelOffset>& front,
                             const std::optional<lpd::PixelOffset>& side) {
         if (!in_control_) return {};
+        // Not beyond the fence: the drone never steers there anyway, and a stray reflection
+        // there would stretch the box.
         if (box_recorder_)
-            if (const auto at = session_.where(front, side)) box_recorder_->add(*at);
+            if (const auto at = session_.where(front, side);
+                at && std::hypot(at->right_m, at->forward_m, at->up_m) <=
+                          lpd::HoldSessionParams{}.fence_m)
+                box_recorder_->add(*at);
         const lpd::HoldCommand command = session_.update(now_s, front, side);
         if (bridge_) bridge_->send_speed(command.right_mps, command.forward_mps, command.up_mps);
         if (session_.stage() != shown_stage_) report_new_stage(now_s);

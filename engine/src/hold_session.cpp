@@ -155,7 +155,9 @@ HoldCommand HoldSession::update(double now_s, const std::optional<PixelOffset>& 
             const Trusted seen = check_jumps(now_s, see(front, side));
             remember(now_s, seen);
             const HoldCommand command = calibrator_.update(now_s, seen.front, seen.side);
-            if (calibrator_.running()) return command;
+            // The calibration moves stay inside the flight box too (with the old calibration's
+            // scales: a box needs one). A move cut short there makes the calibration fail.
+            if (calibrator_.running()) return keep_in_box(command, seen);
             if (calibrator_.result()) calibration_ = calibrator_.result();
             stage_ = resting_stage();
             return {};
