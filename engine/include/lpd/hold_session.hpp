@@ -47,6 +47,16 @@ struct HoldSessionParams {
     // circles of 2026-12-03 that was up to 15 cm at 65 cm from home.
     double height_disagreement_m = 0.10;
     double height_disagreement_per_m = 0.25;  // added per metre from home, sideways or forward
+    // During a circle, a sensor may lose the marker this long before the circle pauses; meanwhile
+    // its directions fly the circle's own speed. Short losses (a missed blink, a lost picture)
+    // were what stopped most circles in simulation.
+    double coast_s = 1.0;
+    // Lost longer than coast_s: the circle pauses, the drone stays where it is, and the circle
+    // goes on when the marker is back. Lost longer than this as well: the circle stops.
+    double pause_s = 5.0;
+    // A circle only starts this close to home, with the sensors it needs trusted: it is a circle
+    // through home, and a drone left hovering elsewhere would fly it in the wrong place.
+    double start_radius_m = 0.10;
 };
 
 // Decides the drone's speeds for each frame. It never talks to the drone itself, so every step
@@ -70,7 +80,8 @@ class HoldSession {
                            const std::optional<PixelOffset>& side);
     const Calibrator& calibrator() const { return calibrator_; }
 
-    // Starts one circle around home, only while holding. A flat circle needs the forward scale
+    // Starts one circle around home, only while holding within start_radius_m of home, with the
+    // sensors it needs trusted in the last frame. A flat circle needs the forward scale
     // from the side sensor. Returns whether it started. If a sensor it needs can't be trusted,
     // the circle stops and the drone holds home; it also holds again when the lap is done.
     // circle_end() says how the last circle ended.
@@ -112,14 +123,19 @@ class HoldSession {
     HoldCommand hold(const Trusted& seen) const;
     HoldCommand circle(double now_s, const Trusted& seen);
     void end_circle(std::string reason);
+    bool near_home(bool with_forward) const;
 
     HoldSessionParams params_;
     HoldStage stage_ = HoldStage::kHovering;
     std::optional<Calibration> calibration_;
     Calibrator calibrator_;
     double circle_start_s_ = 0.0;
+    double circle_last_s_ = 0.0;  // the last update during a circle
+    double front_seen_s_ = 0.0;   // when each sensor was last trusted, during a circle
+    double side_seen_s_ = 0.0;
     CirclePlane plane_ = CirclePlane::kVertical;
     std::string circle_end_;
+    Trusted last_trusted_;  // the last frame's trusted positions, while holding or circling
     std::string caution_;
     JumpGuard front_guard_;
     JumpGuard side_guard_;
