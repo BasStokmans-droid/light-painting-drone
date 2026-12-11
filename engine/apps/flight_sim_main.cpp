@@ -1,8 +1,9 @@
 // lpd_flight_sim: flies the Rift flight steps in a simulated room (RiftSim) with the real flight
-// code (HoldSession), so the circle can be tried and tuned while the drone charges.
+// code (HoldSession), so circles and paths can be tried and tuned while the drone charges.
 // The same steps as the keys in a real flight: Space (take control), C (calibrate), hold,
-// V (upright circle), hold, O (flat circle), hold. For each circle it prints, per second, how far
-// the drone really was from where the circle wanted it, and how the circle ended.
+// V (upright circle), hold, O (flat circle), hold, and with --path P (the path), hold. For each
+// it prints, per second, how far the drone really was from the line it should draw, and how it
+// ended.
 //
 //   lpd_flight_sim                one flight, seed 1, with the table per second
 //   lpd_flight_sim --runs 20      20 flights with different gusts and losses, summary only
@@ -11,16 +12,25 @@
 //   --gusts X                     X times the gusts measured on 2026-12-03
 //   --cal-speed MPS, --cal-move S, --cal-settle S: the calibration flight's moves
 //   --seed N, --side-distance M, --side-height M, --front-distance M: change the simulated room
+//   --path FILE                   also fly this path (P), after the circles (see paths/)
+//   --box FILE                    with this flight box (as the tracker saves it)
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <format>
+#include <fstream>
+#include <functional>
 #include <iostream>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "lpd/circle_path.hpp"
+#include "lpd/flight_box.hpp"
 #include "lpd/hold_session.hpp"
 #include "lpd/rift_sim.hpp"
 
@@ -30,6 +40,8 @@ struct Options {
     lpd::RiftSimParams sim;
     lpd::HoldSessionParams session{.with_side = true};
     int runs = 1;
+    std::optional<lpd::Show> path;      // --path FILE: also flown, after the circles
+    std::optional<lpd::FlightBox> box;  // --box FILE: the flight box
 };
 
 bool parse(int argc, char** argv, Options& options) {
@@ -59,6 +71,17 @@ bool parse(int argc, char** argv, Options& options) {
             options.sim.drone.gust_mps = options.sim.drone.gust_mps * value;
         } else if (arg == "--runs" && number(value)) {
             options.runs = static_cast<int>(value);
+        } else if ((arg == "--path" || arg == "--box") && i + 1 < argc) {
+            std::ifstream file(argv[++i]);
+            const std::string text{std::istreambuf_iterator<char>(file), {}};
+            if (arg == "--path")
+                options.path = lpd::path_from_text(text);
+            else
+                options.box = lpd::flight_box_from_text(text);
+            if (!file || (arg == "--path" ? !options.path : !options.box)) {
+                std::cerr << "Could not read " << argv[i] << "\n";
+                return false;
+            }
         } else if (arg == "--seed" && number(value)) {
             options.sim.seed = static_cast<unsigned>(value);
         } else if (arg == "--side-distance" && number(value)) {
@@ -75,19 +98,37 @@ bool parse(int argc, char** argv, Options& options) {
     return true;
 }
 
-// How one circle went.
-struct CircleResult {
+double dot(const lpd::Vec3& a, const lpd::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+// The distance from a point to the nearest point of a path's line.
+double distance_to(const lpd::Show& path, const lpd::Vec3& at) {
+    double nearest_m = lpd::length(at - path.waypoints.front().position_m);
+    for (std::size_t i = 1; i < path.waypoints.size(); ++i) {
+        const lpd::Vec3 a = path.waypoints[i - 1].position_m;
+        const lpd::Vec3 along = path.waypoints[i].position_m - a;
+        const double squared = dot(along, along);
+        const double t = squared > 0.0 ? std::clamp(dot(at - a, along) / squared, 0.0, 1.0) : 0.0;
+        nearest_m = std::min(nearest_m, lpd::length(at - (a + along * t)));
+    }
+    return nearest_m;
+}
+
+// How one circle or path went.
+struct PathResult {
     bool started = false;
-    std::string end;  // how it ended (HoldSession::circle_end)
+    std::string end;  // how it ended, or why it did not start (HoldSession::path_end)
     double lasted_s = 0.0;
-    double worst_m = 0.0;  // farthest from where the circle wanted the drone
+    double worst_m = 0.0;  // farthest from the line it should draw
     double average_m = 0.0;
 };
 
 class Flight {
   public:
-    Flight(const lpd::RiftSimParams& params, const lpd::HoldSessionParams& session, bool print)
-        : sim_(params), session_(session), print_(print) {}
+    Flight(const lpd::RiftSimParams& params, const lpd::HoldSessionParams& session,
+           const std::optional<lpd::FlightBox>& box, bool print)
+        : sim_(params), session_(session), print_(print) {
+        if (box) session_.set_box(*box);
+    }
 
     // Waits, steering, for this many seconds, or until the stage changes if until_stage_changes.
     void fly(double seconds, bool until_stage_changes = false) {
@@ -156,37 +197,45 @@ class Flight {
                                  100.0 * std::sqrt(f / n));
     }
 
-    CircleResult circle(lpd::CirclePlane plane) {
-        CircleResult result;
+    // Flies a path (a circle, or one from a file) with the key's own call, and measures how far
+    // the drone really was from the line it should draw: the distance to the nearest point of
+    // the path, so a pause (which shifts the path's clock) does not count as being off.
+    PathResult fly_path(const std::function<bool(double)>& start, const lpd::Show& path,
+                        const char* label) {
+        PathResult result;
+        // Like pressing the key again for up to 2 s when it is refused (a missed blink).
+        const double first_try_s = sim_.time_s();
+        while (!start(sim_.time_s())) {
+            if (sim_.time_s() - first_try_s > 2.0) {
+                result.end = session_.path_end();
+                return result;
+            }
+            step();
+        }
         const double start_s = sim_.time_s();
-        if (!session_.start_circle(start_s, plane)) return result;
         result.started = true;
-        const bool flat = plane == lpd::CirclePlane::kHorizontal;
         double sum_m = 0.0;
         int rounds = 0;
         double second_worst_m = 0.0;
         int second = 0;
-        int untrusted = 0;  // rounds this second in which a sensor the circle needs was not trusted
-        while (session_.stage() == lpd::HoldStage::kCircling) {
+        int untrusted = 0;  // rounds this second in which a sensor was not trusted
+        while (session_.stage() == lpd::HoldStage::kFollowing) {
             step();
             const double t = sim_.time_s() - start_s;
-            const lpd::CirclePoint want = lpd::circle_point({}, t);
             const lpd::Vec3& at = sim_.position_m();
-            const double second_axis = flat ? at.y : at.z;
-            const double off_m = std::hypot(at.x - want.first_m, second_axis - want.second_m);
+            const double off_m = distance_to(path, at);
             result.worst_m = std::max(result.worst_m, off_m);
             second_worst_m = std::max(second_worst_m, off_m);
             sum_m += off_m;
             if (session_.front_trust() != lpd::SensorTrust::kTrusted ||
-                (flat && session_.side_trust() != lpd::SensorTrust::kTrusted))
+                session_.side_trust() != lpd::SensorTrust::kTrusted)
                 ++untrusted;
             ++rounds;
             if (print_ && static_cast<int>(t) > second) {
                 std::cout << std::format(
-                    "  {} s{:2}: max off {:4.1f} cm  want ({:+.2f},{:+.2f}) at "
-                    "({:+.2f},{:+.2f}), {:2} of 50 rounds untrusted{}\n",
-                    flat ? "O" : "V", second, 100.0 * second_worst_m, want.first_m, want.second_m,
-                    at.x, second_axis, untrusted,
+                    "  {} s{:2}: max off {:4.1f} cm at ({:+.2f} right, {:+.2f} forward, {:+.2f} "
+                    "up), {:2} of 50 rounds a sensor untrusted{}\n",
+                    label, second, 100.0 * second_worst_m, at.x, at.y, at.z, untrusted,
                     session_.caution().empty() ? "" : "  " + session_.caution());
                 second = static_cast<int>(t);
                 second_worst_m = 0.0;
@@ -195,8 +244,18 @@ class Flight {
         }
         result.lasted_s = sim_.time_s() - start_s;
         result.average_m = rounds ? sum_m / rounds : 0.0;
-        result.end = session_.circle_end();
+        result.end = session_.path_end();
         return result;
+    }
+
+    PathResult circle(lpd::CirclePlane plane) {
+        return fly_path([&](double now_s) { return session_.start_circle(now_s, plane); },
+                        lpd::circle_as_path({}, plane),
+                        plane == lpd::CirclePlane::kVertical ? "V" : "O");
+    }
+
+    PathResult path(const lpd::Show& path) {
+        return fly_path([&](double now_s) { return session_.start_path(now_s, path); }, path, "P");
     }
 
   private:
@@ -207,10 +266,10 @@ class Flight {
     bool print_;
 };
 
-void report(const char* name, const CircleResult& r) {
-    std::cout << std::format("{}: {}, {:.1f} s, off by {:.1f} cm on average, {:.1f} cm at worst\n",
-                             name, r.started ? r.end : "did not start", r.lasted_s,
-                             100.0 * r.average_m, 100.0 * r.worst_m);
+void report(const char* name, const PathResult& r) {
+    std::cout << std::format(
+        "  {}: {}, {:.1f} s, off by {:.1f} cm on average, {:.1f} cm at worst\n", name, r.end,
+        r.lasted_s, 100.0 * r.average_m, 100.0 * r.worst_m);
 }
 
 }  // namespace
@@ -219,7 +278,8 @@ int main(int argc, char** argv) {
     Options options;
     if (!parse(argc, argv, options)) return 2;
     const bool print = options.runs == 1;
-    int full_circles = 0;
+    int finished = 0;
+    int tried = 0;
     int calibrated = 0;
     double worst_m = 0.0;
     double calibration_error_sum = 0.0;
@@ -228,7 +288,7 @@ int main(int argc, char** argv) {
         lpd::RiftSimParams params = options.sim;
         params.seed = options.sim.seed + static_cast<unsigned>(run);
         params.drone.seed = params.seed;
-        Flight flight(params, options.session, print);
+        Flight flight(params, options.session, options.box, print);
         if (!flight.calibrate()) continue;
         ++calibrated;
         const double error = flight.calibration_error_percent(params);
@@ -236,23 +296,35 @@ int main(int argc, char** argv) {
         calibration_error_worst = std::max(calibration_error_worst, error);
         flight.fly(5.0);
         if (print) flight.hold_stats(60.0);
+        std::vector<std::pair<const char*, PathResult>> results;
         if (print) std::cout << "Upright circle (V):\n";
-        const CircleResult upright = flight.circle(lpd::CirclePlane::kVertical);
+        results.emplace_back("upright circle", flight.circle(lpd::CirclePlane::kVertical));
         flight.fly(5.0);
         if (print) std::cout << "Flat circle (O):\n";
-        const CircleResult flat = flight.circle(lpd::CirclePlane::kHorizontal);
+        results.emplace_back("flat circle", flight.circle(lpd::CirclePlane::kHorizontal));
         flight.fly(5.0);
-        if (print || upright.end != "circle done" || flat.end != "circle done") {
-            report("  upright", upright);
-            report("  flat", flat);
+        if (options.path) {
+            if (print) std::cout << "Path (P):\n";
+            results.emplace_back("path", flight.path(*options.path));
+            flight.fly(5.0);
         }
-        full_circles += (upright.end == "circle done") + (flat.end == "circle done");
-        worst_m = std::max({worst_m, upright.worst_m, flat.worst_m});
+        const auto done = [](const PathResult& r) { return r.end.ends_with(" done"); };
+        bool all_done = true;
+        for (const auto& [name, result] : results) {
+            ++tried;
+            finished += done(result);
+            all_done = all_done && done(result);
+            worst_m = std::max(worst_m, result.worst_m);
+        }
+        if (print || !all_done) {
+            if (!print) std::cout << "run " << run << ":\n";
+            for (const auto& [name, result] : results) report(name, result);
+        }
     }
     std::cout << std::format(
         "{} of {} calibrations worked, scales off by {:.0f}% on average (worst direction), {:.0f}% "
-        "at worst\n{} of {} circles flown to the end; worst {:.1f} cm off the path\n",
+        "at worst\n{} of {} circles and paths flown to the end; worst {:.1f} cm off the line\n",
         calibrated, options.runs, calibrated ? calibration_error_sum / calibrated : 0.0,
-        calibration_error_worst, full_circles, 2 * calibrated, 100.0 * worst_m);
+        calibration_error_worst, finished, tried, 100.0 * worst_m);
     return 0;
 }

@@ -6,9 +6,11 @@
 #include "lpd/axis_hold.hpp"
 #include "lpd/calibration.hpp"
 #include "lpd/circle_path.hpp"
+#include "lpd/flight_box.hpp"
 #include "lpd/hold_command.hpp"
 #include "lpd/home_point.hpp"
 #include "lpd/jump_guard.hpp"
+#include "lpd/show.hpp"
 
 namespace lpd {
 
@@ -19,7 +21,7 @@ enum class HoldStage {
     kHovering,     // no calibration yet: zero speed
     kHolding,      // steering back to home
     kCalibrating,  // the calibration flight (C)
-    kCircling,     // one circle around home, then holding again
+    kFollowing,    // flying a path (or a circle) from home, then holding again
 };
 
 // Whether a sensor's marker could steer this frame, and if not, why.
@@ -47,16 +49,22 @@ struct HoldSessionParams {
     // circles of 2026-12-03 that was up to 15 cm at 65 cm from home.
     double height_disagreement_m = 0.10;
     double height_disagreement_per_m = 0.25;  // added per metre from home, sideways or forward
-    // During a circle, a sensor may lose the marker this long before the circle pauses; meanwhile
-    // its directions fly the circle's own speed. Short losses (a missed blink, a lost picture)
-    // were what stopped most circles in simulation.
+    // On a path (a circle is one), a sensor may lose the marker this long before the path
+    // pauses; meanwhile its directions fly the path's own speed. Short losses (a missed blink, a
+    // lost picture) were what stopped most circles in simulation.
     double coast_s = 1.0;
-    // Lost longer than coast_s: the circle pauses, the drone stays where it is, and the circle
-    // goes on when the marker is back. Lost longer than this as well: the circle stops.
+    // Lost longer than coast_s: the path pauses, the drone stays where it is, and the path goes
+    // on when the marker is back. Lost longer than this as well: the path stops.
     double pause_s = 5.0;
-    // A circle only starts this close to home, with the sensors it needs trusted: it is a circle
-    // through home, and a drone left hovering elsewhere would fly it in the wrong place.
+    // A path only starts this close to home, with the sensors it needs trusted, and must start
+    // at home itself: a drone left hovering elsewhere would fly it in the wrong place.
     double start_radius_m = 0.10;
+    // With a flight box: never steer closer to its edges than this, and only start a path that
+    // stays this far inside. Room for the drone's own size and for overshooting.
+    double box_margin_m = 0.15;
+    // A path asking for more speed than this is refused: holding steers at up to 0.2 m/s, and
+    // the drone needs some of that to correct. The circle peaks at about 0.09 m/s.
+    double path_max_mps = 0.15;
 };
 
 // Decides the drone's speeds for each frame. It never talks to the drone itself, so every step
@@ -69,6 +77,14 @@ class HoldSession {
     void set_calibration(const Calibration& calibration) { calibration_ = calibration; }
     const std::optional<Calibration>& calibration() const { return calibration_; }
 
+    // The space the drone may use (see flight_box.hpp). Without one, only the fence applies.
+    void set_box(const FlightBox& box) { box_ = box; }
+    const std::optional<FlightBox>& box() const { return box_; }
+    // Where the drone is, in metres from home, by the calibration: nothing without one, or when
+    // a sensor it needs (the side sensor too, if there is one) does not see the marker.
+    std::optional<BoxPoint> where(const std::optional<PixelOffset>& front,
+                                  const std::optional<PixelOffset>& side) const;
+
     // The code takes control: holds home if calibrated, otherwise hovers. The jump checks start
     // fresh from wherever the drone is now: the remote may have flown it anywhere.
     void take_control();
@@ -80,14 +96,18 @@ class HoldSession {
                            const std::optional<PixelOffset>& side);
     const Calibrator& calibrator() const { return calibrator_; }
 
-    // Starts one circle around home, only while holding within start_radius_m of home, with the
-    // sensors it needs trusted in the last frame. A flat circle needs the forward scale
-    // from the side sensor. Returns whether it started. If a sensor it needs can't be trusted,
-    // the circle stops and the drone holds home; it also holds again when the lap is done.
-    // circle_end() says how the last circle ended.
+    // Flies a path: a list of timed points in metres from home (x right, y forward, z up),
+    // straight between them, starting at home. Only while holding within start_radius_m of
+    // home, with the sensors it needs trusted in the last frame (the side sensor too if the path
+    // moves forward or back), no faster than path_max_mps, and inside the flight box if there is
+    // one. Returns whether it started; if not, path_end() says why. When a sensor it needs is
+    // lost for long the path stops; either way the drone holds home again afterwards.
+    // path_end() says how the last path ended. name is used in those texts ("circle").
+    bool start_path(double now_s, const Show& path, std::string name = "path");
+    // One circle around home (see circle_path.hpp) as a path. A flat one needs the side sensor.
     bool start_circle(double now_s, CirclePlane plane);
-    void stop_circle() { end_circle("circle stopped with X"); }
-    const std::string& circle_end() const { return circle_end_; }
+    void stop_path() { end_path(path_name_ + " stopped with X"); }
+    const std::string& path_end() const { return path_end_; }
 
     // The speeds to send now, from the marker's offset from home in the front sensor and, if
     // there is one, the side sensor. Empty means not in view. Each direction only steers on its
@@ -121,21 +141,27 @@ class HoldSession {
         return calibration_ ? HoldStage::kHolding : HoldStage::kHovering;
     }
     HoldCommand hold(const Trusted& seen) const;
-    HoldCommand circle(double now_s, const Trusted& seen);
-    void end_circle(std::string reason);
-    bool near_home(bool with_forward) const;
+    HoldCommand follow(double now_s, const Trusted& seen);
+    void end_path(std::string reason);
+    // Why this path can't start now, or empty.
+    std::string path_refusal(const Show& path, bool needs_side) const;
+    // Zero for every speed that would take the drone closer than box_margin_m to an edge.
+    HoldCommand keep_in_box(HoldCommand command, const Trusted& seen) const;
 
     HoldSessionParams params_;
     HoldStage stage_ = HoldStage::kHovering;
     std::optional<Calibration> calibration_;
+    std::optional<FlightBox> box_;
     Calibrator calibrator_;
-    double circle_start_s_ = 0.0;
-    double circle_last_s_ = 0.0;  // the last update during a circle
-    double front_seen_s_ = 0.0;   // when each sensor was last trusted, during a circle
+    double path_start_s_ = 0.0;
+    double path_last_s_ = 0.0;   // the last update during a path
+    double front_seen_s_ = 0.0;  // when each sensor was last trusted, during a path
     double side_seen_s_ = 0.0;
-    CirclePlane plane_ = CirclePlane::kVertical;
-    std::string circle_end_;
-    Trusted last_trusted_;  // the last frame's trusted positions, while holding or circling
+    Show path_;
+    std::string path_name_ = "path";
+    bool path_needs_side_ = false;
+    std::string path_end_;
+    Trusted last_trusted_;  // the last frame's trusted positions, while holding or on a path
     std::string caution_;
     JumpGuard front_guard_;
     JumpGuard side_guard_;

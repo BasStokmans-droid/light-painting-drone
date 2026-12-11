@@ -9,7 +9,8 @@
 //                          switch auto exposure back on by hand)
 // Delay test:  lpd_tracker --latency --esp IP   (time from "LED on" to "camera sees it")
 // Rift sensors: lpd_tracker --rift PORT [--rift-front SERIAL] [--rift-side SERIAL] [--log FILE]
-//                          [--calibration FILE] (--bridge IP --on-site | --dry-run)
+//                          [--calibration FILE] [--box FILE] [--path FILE]
+//                          (--bridge IP --on-site | --dry-run)
 //
 // With --rift, the positions come from rift_view (--send PORT), which follows the blinking IR
 // marker in two Oculus Rift sensors: the front one ("QQ" in its serial number unless
@@ -24,7 +25,12 @@
 // right, home, left, home, then up and down, then forward and backward, measuring each move;
 // after that it holds home again. Holding needs a calibration, from C or from the file, so
 // before the first one it only hovers. V flies one upright circle around home, O one flat
-// circle, X stops a circle; both end in holding.
+// circle, P flies the path in --path FILE (a list of timed points from home, see
+// paths/square.txt), X stops a circle or path; all end in holding.
+// B records the flight box (kept in flight_box.txt unless --box says otherwise): with a
+// calibration and home set, not in control, carry the drone along the edges of the space it may
+// use, low and high, and press B again. From then on it never steers closer than 15 cm to the
+// box's edges, and a circle that would not fit does not start.
 // It never steers on a marker that jumped farther than the drone can move, that is more than
 // 80 cm from home, or whose height the two sensors disagree on: those directions hover.
 //
@@ -123,6 +129,8 @@ struct Options {
     std::string log;          // CSV file: one line per frame, with the LED and its offset from home
     std::string bridge;       // the tablet's address: with it, the tracker steers the drone
     std::string calibration;  // --calibration FILE: load at start, save after every C
+    std::string box;          // --box FILE: the flight box, loaded at start, saved after B
+    std::string path;         // --path FILE: the path P flies
     bool on_site = false;     // confirms you are next to the drone, holding the remote
     int rift_port = 0;        // --rift PORT: positions from rift_view instead of the webcams
     std::string rift_front = "QQ";  // part of the front Rift sensor's serial number
@@ -179,6 +187,10 @@ std::optional<Options> parse(int argc, char** argv) {
             options.rift_front = value;
         else if (arg == "--rift-side")
             options.rift_side = value;
+        else if (arg == "--path")
+            options.path = value;
+        else if (arg == "--box")
+            options.box = value;
         else if (arg == "--calibration")
             options.calibration = value;
         else if (arg == "--dry-run")
@@ -297,8 +309,8 @@ const char* stage_name(lpd::HoldStage stage) {
             return "holding";
         case lpd::HoldStage::kCalibrating:
             return "calibrating";
-        case lpd::HoldStage::kCircling:
-            return "circling";
+        case lpd::HoldStage::kFollowing:
+            return "following";
     }
     return "?";
 }
@@ -309,14 +321,17 @@ const char* stage_name(lpd::HoldStage stage) {
 // With a calibration file, it starts with the calibration saved there and saves every new one.
 class Flight {
   public:
-    Flight(const std::string& tablet_ipv4, bool with_side, std::string calibration_path)
+    Flight(const std::string& tablet_ipv4, bool with_side, std::string calibration_path,
+           std::string box_path = {})
         : session_(lpd::HoldSessionParams{.with_side = with_side}),
-          calibration_path_(std::move(calibration_path)) {
+          calibration_path_(std::move(calibration_path)),
+          box_path_(std::move(box_path)) {
         if (tablet_ipv4.empty())
             std::cout << "Dry run: nothing is sent to the drone.\n";
         else
             bridge_.emplace(tablet_ipv4);
         load_calibration(with_side);
+        load_box();
     }
     ~Flight() { hand_back(); }
 
@@ -324,6 +339,7 @@ class Flight {
     lpd::HoldStage stage() const { return session_.stage(); }
     // The stage, with the calibration step while calibrating, for the screen.
     std::string stage_label() const {
+        if (box_recorder_) return "recording the flight box: " + box_text();
         if (!in_control_) return "remote";
         if (session_.stage() == lpd::HoldStage::kCalibrating)
             return "calibrating: " + session_.calibrator().step();
@@ -390,11 +406,59 @@ class Flight {
             shown_stage_ = session_.stage();
             return;
         }
-        std::cout << "A circle starts only while holding home"
-                  << (flat ? ", calibrated with the side sensor" : "") << ".\n";
+        std::cout << (in_control_ ? session_.path_end() : "circle not started: not in control")
+                  << "\n";
     }
 
-    void stop_circle() { session_.stop_circle(); }
+    void stop_path() { session_.stop_path(); }
+
+    // P: flies the path in this file (see lpd::path_from_text), read again at every press so it
+    // can be changed between flights.
+    void start_path(double now_s, const std::string& path_file) {
+        std::ifstream file(path_file);
+        const std::string text{std::istreambuf_iterator<char>(file), {}};
+        const auto path = file ? lpd::path_from_text(text) : std::nullopt;
+        if (!path) {
+            std::cout << "path not started: could not read " << path_file << "\n";
+            return;
+        }
+        if (in_control_ && session_.start_path(now_s, *path)) {
+            std::cout << std::format("Now flying the path in {}: {:.0f} s. X stops it.\n",
+                                     path_file, path->duration_s());
+            shown_stage_ = session_.stage();
+            return;
+        }
+        std::cout << (in_control_ ? session_.path_end() : "path not started: not in control")
+                  << "\n";
+    }
+
+    // B starts recording the flight box: carry the drone (motors off, light on) along the edges
+    // of the space it may use, low and high. B again saves it. Needs a calibration and home.
+    void toggle_box_recording() {
+        if (box_recorder_) {
+            const auto box = box_recorder_->box();
+            box_recorder_.reset();
+            if (!box || !box->contains({}, 0.05)) {
+                std::cout << "Flight box not saved: home must be inside it.\n";
+                return;
+            }
+            session_.set_box(*box);
+            std::cout << "Flight box: " << box_text() << "\n";
+            if (box_path_.empty()) return;
+            std::ofstream file(box_path_);
+            file << lpd::flight_box_to_text(*box);
+            std::cout << (file ? "Saved to " : "Could not save to ") << box_path_ << "\n";
+            return;
+        }
+        if (in_control_ || !session_.calibration()) {
+            std::cout << "To record the flight box: a calibration, home set (H), motors off, and "
+                         "not in control.\n";
+            return;
+        }
+        box_recorder_.emplace();
+        std::cout << "Recording the flight box: carry the drone along the edges, low and high. "
+                     "B again saves it.\n";
+    }
 
     // A command as the camera will see it, in pixels per second. Zero without a calibration.
     lpd::PixelVelocity in_pixels(const lpd::HoldCommand& command) const {
@@ -422,6 +486,8 @@ class Flight {
     lpd::HoldCommand update(double now_s, const std::optional<lpd::PixelOffset>& front,
                             const std::optional<lpd::PixelOffset>& side) {
         if (!in_control_) return {};
+        if (box_recorder_)
+            if (const auto at = session_.where(front, side)) box_recorder_->add(*at);
         const lpd::HoldCommand command = session_.update(now_s, front, side);
         if (bridge_) bridge_->send_speed(command.right_mps, command.forward_mps, command.up_mps);
         if (session_.stage() != shown_stage_) report_new_stage(now_s);
@@ -445,6 +511,36 @@ class Flight {
         session_.set_calibration(*calibration);
         std::cout << "Calibration from " << calibration_path_ << ": " << describe(*calibration)
                   << ". If the sensors were moved since, press C in flight.\n";
+    }
+
+    void load_box() {
+        if (box_path_.empty()) return;
+        std::ifstream file(box_path_);
+        if (!file) {
+            std::cout << "No flight box in " << box_path_ << ": only the 80 cm fence applies. "
+                      << "B records one.\n";
+            return;
+        }
+        const std::string text{std::istreambuf_iterator<char>(file), {}};
+        const auto box = lpd::flight_box_from_text(text);
+        if (!box) {
+            std::cout << box_path_ << " is not a usable flight box: B records a new one.\n";
+            return;
+        }
+        session_.set_box(*box);
+        std::cout << "Flight box from " << box_path_ << ": " << box_text() << "\n";
+    }
+
+    // Its size, and the box being recorded while B is on.
+    std::string box_text() const {
+        const auto& box = box_recorder_ ? box_recorder_->box() : session_.box();
+        if (!box) return "nothing yet";
+        return std::format(
+            "{:.2f} m wide, {:.2f} m deep, {:.2f} m high (right {:+.2f}..{:+.2f}, "
+            "forward {:+.2f}..{:+.2f}, up {:+.2f}..{:+.2f})",
+            box->max.right_m - box->min.right_m, box->max.forward_m - box->min.forward_m,
+            box->max.up_m - box->min.up_m, box->min.right_m, box->max.right_m, box->min.forward_m,
+            box->max.forward_m, box->min.up_m, box->max.up_m);
     }
 
     void save_calibration(const lpd::Calibration& calibration) const {
@@ -487,8 +583,8 @@ class Flight {
             }
             std::cout << notice_.text << "\n";
         }
-        if (before == lpd::HoldStage::kCircling) {
-            const std::string& end = session_.circle_end();
+        if (before == lpd::HoldStage::kFollowing) {
+            const std::string& end = session_.path_end();
             notice_ = {end, end == "circle done", now_s + kNoticeTime_s};
             std::cout << end << "\n";
         }
@@ -498,6 +594,8 @@ class Flight {
     std::optional<lpd::BridgeLink> bridge_;  // empty in a dry run
     lpd::HoldSession session_;
     std::string calibration_path_;
+    std::string box_path_;
+    std::optional<lpd::BoxRecorder> box_recorder_;  // while B records the flight box
     bool in_control_ = false;
     lpd::HoldStage shown_stage_ = lpd::HoldStage::kHovering;
     Notice notice_;
@@ -935,7 +1033,8 @@ int run_rift(const Options& options) {
     std::optional<Flight> flight;
     if (!options.bridge.empty() || options.dry_run)
         flight.emplace(options.bridge, with_side,
-                       options.calibration.empty() ? "rift_calibration.txt" : options.calibration);
+                       options.calibration.empty() ? "rift_calibration.txt" : options.calibration,
+                       options.box.empty() ? "flight_box.txt" : options.box);
     std::cout << "Listening for rift_view on port " << options.rift_port
               << ". Start it with --send " << options.rift_port << ".\n";
 
@@ -1045,7 +1144,14 @@ int run_rift(const Options& options) {
             flight->start_circle(now_s, lpd::CirclePlane::kVertical);
         if ((key == 'o' || key == 'O') && flight)
             flight->start_circle(now_s, lpd::CirclePlane::kHorizontal);
-        if ((key == 'x' || key == 'X') && flight) flight->stop_circle();
+        if ((key == 'x' || key == 'X') && flight) flight->stop_path();
+        if ((key == 'b' || key == 'B') && flight) flight->toggle_box_recording();
+        if ((key == 'p' || key == 'P') && flight) {
+            if (options.path.empty())
+                std::cout << "To fly a path: start with --path FILE (see paths/square.txt).\n";
+            else
+                flight->start_path(now_s, options.path);
+        }
     }
     std::cout << "rift_view had the marker in " << front.usable_count << " of " << rounds
               << " rounds (front), " << side.usable_count

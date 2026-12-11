@@ -121,13 +121,13 @@ TEST(HoldSession, AgreeingSensorsStillSteerOnTheHeight) {
 TEST(HoldSession, FollowsAnUprightCircle) {
     auto session = holding();
     ASSERT_TRUE(start_at_home(session, 10.0, lpd::CirclePlane::kVertical));
-    EXPECT_EQ(session.stage(), lpd::HoldStage::kCircling);
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);
     // 7 s in, the point is a quarter of the way round: 30 cm left and 30 cm up, moving left at
     // full speed. The drone is exactly there in both sensors, so it only needs the point's speed.
     const auto command =
         session.update(17.0, lpd::PixelOffset{60.0, -90.0}, lpd::PixelOffset{0.0, -69.0});
-    EXPECT_NEAR(command.right_mps, -kTopSpeed, 1e-9);
-    EXPECT_NEAR(command.up_mps, 0.0, 1e-9);
+    EXPECT_NEAR(command.right_mps, -kTopSpeed, 0.002);
+    EXPECT_NEAR(command.up_mps, 0.0, 0.002);
     EXPECT_EQ(command.forward_mps, 0.0);
 }
 
@@ -143,8 +143,8 @@ TEST(HoldSession, FollowsAFlatCircleWithTheSideSensor) {
     // A quarter round: 30 cm left and 30 cm forward, at home height.
     const auto command =
         session.update(27.0, lpd::PixelOffset{60.0, 0.0}, lpd::PixelOffset{-111.0, 0.0});
-    EXPECT_NEAR(command.right_mps, -kTopSpeed, 1e-9);
-    EXPECT_NEAR(command.forward_mps, 0.0, 1e-9);
+    EXPECT_NEAR(command.right_mps, -kTopSpeed, 0.002);
+    EXPECT_NEAR(command.forward_mps, 0.0, 0.002);
     EXPECT_EQ(command.up_mps, 0.0);
 }
 
@@ -159,7 +159,7 @@ TEST(HoldSession, HoldsAgainAfterOneLap) {
     auto session = holding();
     start_at_home(session, 10.0, lpd::CirclePlane::kVertical);
     session.update(33.9, lpd::PixelOffset{}, lpd::PixelOffset{});
-    EXPECT_EQ(session.stage(), lpd::HoldStage::kCircling);
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);
     session.update(34.1, lpd::PixelOffset{}, lpd::PixelOffset{});
     EXPECT_EQ(session.stage(), lpd::HoldStage::kHolding);
 }
@@ -167,7 +167,7 @@ TEST(HoldSession, HoldsAgainAfterOneLap) {
 TEST(HoldSession, StopCircleHoldsHome) {
     auto session = holding();
     start_at_home(session, 10.0, lpd::CirclePlane::kVertical);
-    session.stop_circle();
+    session.stop_path();
     EXPECT_EQ(session.stage(), lpd::HoldStage::kHolding);
 }
 
@@ -175,13 +175,13 @@ TEST(HoldSession, SaysWhyTheCircleEnded) {
     auto session = holding();
     start_at_home(session, 10.0, lpd::CirclePlane::kVertical);
     session.update(16.5, std::nullopt, lpd::PixelOffset{});
-    EXPECT_EQ(session.circle_end(), "circle stopped: the front sensor lost the marker");
+    EXPECT_EQ(session.path_end(), "circle stopped: the front sensor lost the marker");
     start_at_home(session, 20.0, lpd::CirclePlane::kVertical);
     session.update(44.1, lpd::PixelOffset{}, lpd::PixelOffset{});
-    EXPECT_EQ(session.circle_end(), "circle done");
+    EXPECT_EQ(session.path_end(), "circle done");
     start_at_home(session, 50.0, lpd::CirclePlane::kVertical);
-    session.stop_circle();
-    EXPECT_EQ(session.circle_end(), "circle stopped with X");
+    session.stop_path();
+    EXPECT_EQ(session.path_end(), "circle stopped with X");
 }
 
 TEST(HoldSession, AllowsForPerspectiveFarFromHome) {
@@ -289,9 +289,9 @@ TEST(HoldSession, ABriefLossFliesTheCirclesOwnSpeed) {
     session.update(13.0, lpd::PixelOffset{}, lpd::PixelOffset{});
     const auto command = session.update(13.5, std::nullopt, lpd::PixelOffset{});
     const auto point = lpd::circle_point({}, 3.5);
-    EXPECT_EQ(session.stage(), lpd::HoldStage::kCircling);
-    EXPECT_DOUBLE_EQ(command.right_mps, point.first_mps);
-    EXPECT_DOUBLE_EQ(command.up_mps, point.second_mps);
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);
+    EXPECT_NEAR(command.right_mps, point.first_mps, 0.002);
+    EXPECT_NEAR(command.up_mps, point.second_mps, 0.002);
 }
 
 TEST(HoldSession, ALongerLossPausesTheCircle) {
@@ -301,7 +301,7 @@ TEST(HoldSession, ALongerLossPausesTheCircle) {
     // Lost from 13 s to 16 s: after 1 s the circle waits, and the drone stands still.
     lpd::HoldCommand last;
     for (double t = 13.02; t < 16.0; t += 0.02) last = session.update(t, std::nullopt, {});
-    EXPECT_EQ(session.stage(), lpd::HoldStage::kCircling);
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);
     EXPECT_EQ(last.right_mps, 0.0);
     EXPECT_EQ(last.up_mps, 0.0);
     // Back: the circle goes on from about 4 s in (1 s of coasting), not from 6 s.
@@ -334,14 +334,84 @@ TEST(HoldSession, FliesBothCirclesInTheSimulatedRoom) {
         const double start_s = sim.time_s();
         ASSERT_TRUE(session.start_circle(start_s, plane));
         double worst_m = 0.0;
-        while (session.stage() == lpd::HoldStage::kCircling) {
+        while (session.stage() == lpd::HoldStage::kFollowing) {
             sim.step(session.update(sim.time_s(), sim.front(), sim.side()));
             const auto want = lpd::circle_point({}, sim.time_s() - start_s);
             const auto& at = sim.position_m();
             const double second = plane == lpd::CirclePlane::kVertical ? at.z : at.y;
             worst_m = std::max(worst_m, std::hypot(at.x - want.first_m, second - want.second_m));
         }
-        EXPECT_EQ(session.circle_end(), "circle done");
+        EXPECT_EQ(session.path_end(), "circle done");
         EXPECT_LT(worst_m, 0.08);
     }
+}
+
+TEST(HoldSession, ACircleThatDoesNotFitTheFlightBoxDoesNotStart) {
+    // The upright circle reaches 60 cm left of home: with 15 cm to spare, it needs 75 cm.
+    auto session = holding();
+    session.set_box({{-0.5, -1.0, -1.0}, {1.0, 1.0, 1.0}});
+    EXPECT_FALSE(start_at_home(session, 10.0, lpd::CirclePlane::kVertical));
+    EXPECT_EQ(session.path_end(), "circle not started: it does not fit in the flight box");
+    session.set_box({{-0.8, -1.0, -1.0}, {1.0, 1.0, 1.0}});
+    EXPECT_TRUE(start_at_home(session, 20.0, lpd::CirclePlane::kVertical));
+}
+
+TEST(HoldSession, NeverSteersTowardsAFlightBoxEdge) {
+    // Six seconds into a circle the point moves left. At 26 cm left of home the drone would
+    // follow it, but with the box's left edge at 40 cm it is within 15 cm of it: no more left.
+    const lpd::PixelOffset at_26cm_left{52.0, 0.0};
+    auto free = holding();
+    start_at_home(free, 10.0, lpd::CirclePlane::kVertical);
+    EXPECT_LT(free.update(16.0, at_26cm_left, lpd::PixelOffset{}).right_mps, 0.0);
+    auto boxed = holding();
+    start_at_home(boxed, 10.0, lpd::CirclePlane::kVertical);
+    boxed.set_box({{-0.4, -1.0, -1.0}, {1.0, 1.0, 1.0}});
+    EXPECT_EQ(boxed.update(16.0, at_26cm_left, lpd::PixelOffset{}).right_mps, 0.0);
+}
+
+// A straight line 20 cm right and back, at 5 cm/s.
+lpd::Show there_and_back() {
+    return *lpd::path_from_text("# time_s right_m forward_m up_m\n0 0 0 0\n4 0.2 0 0\n8 0 0 0\n");
+}
+
+TEST(HoldSession, FliesAPathAndHoldsAfterwards) {
+    auto session = holding();
+    session.update(10.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+    ASSERT_TRUE(session.start_path(10.0, there_and_back()));
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);
+    // 2 s in, the point is 10 cm right and moving right at 5 cm/s; the drone is there.
+    const auto command = session.update(12.0, lpd::PixelOffset{-20.0, 0.0}, lpd::PixelOffset{});
+    EXPECT_NEAR(command.right_mps, 0.05, 1e-9);
+    session.update(18.1, lpd::PixelOffset{}, lpd::PixelOffset{});
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kHolding);
+    EXPECT_EQ(session.path_end(), "path done");
+}
+
+TEST(HoldSession, RefusesAPathThatIsTooFastOrStartsAwayFromHome) {
+    auto session = holding();
+    session.update(10.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+    EXPECT_FALSE(session.start_path(10.0, *lpd::path_from_text("0 0 0 0\n1 0.5 0 0\n")));
+    EXPECT_EQ(session.path_end(), "path not started: it asks for 50 cm/s at 0.0 s, more than 15");
+    EXPECT_FALSE(session.start_path(10.0, *lpd::path_from_text("0 0.5 0 0\n10 0 0 0\n")));
+    EXPECT_EQ(session.path_end(), "path not started: the path does not start at home");
+}
+
+TEST(HoldSession, APathForwardNeedsTheSideSensor) {
+    auto session = holding(false);
+    session.update(10.0, lpd::PixelOffset{}, std::nullopt);
+    EXPECT_FALSE(session.start_path(10.0, *lpd::path_from_text("0 0 0 0\n4 0 0.2 0\n")));
+    EXPECT_EQ(session.path_end(),
+              "path not started: it moves forward and back, which needs the side sensor "
+              "calibrated");
+}
+
+TEST(PathText, ReadsPointsAndSkipsNotes) {
+    const auto path = lpd::path_from_text("# a note\n\n0 0 0 0\n2.5 -0.1 0.2 0.3\n");
+    ASSERT_TRUE(path.has_value());
+    ASSERT_EQ(path->waypoints.size(), 2u);
+    EXPECT_DOUBLE_EQ(path->waypoints[1].time_s, 2.5);
+    EXPECT_DOUBLE_EQ(path->waypoints[1].position_m.x, -0.1);
+    EXPECT_DOUBLE_EQ(path->waypoints[1].position_m.y, 0.2);
+    EXPECT_DOUBLE_EQ(path->waypoints[1].position_m.z, 0.3);
+    EXPECT_FALSE(lpd::path_from_text("0 0 0\n").has_value());
 }

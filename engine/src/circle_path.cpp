@@ -43,4 +43,18 @@ CirclePoint circle_point(const CircleParams& params, double time_s) {
     return point;
 }
 
+// A circle as a path: its point every 0.1 s, in the plane it is flown in.
+Show circle_as_path(const CircleParams& params, CirclePlane plane) {
+    Show path;
+    for (int i = 0;; ++i) {
+        const double time_s = 0.1 * i;
+        const CirclePoint point = circle_point(params, time_s);
+        const Vec3 at = plane == CirclePlane::kHorizontal
+                            ? Vec3{point.first_m, point.second_m, 0.0}
+                            : Vec3{point.first_m, 0.0, point.second_m};
+        path.waypoints.push_back({.time_s = time_s, .position_m = at});
+        if (point.done) return path;
+    }
+}
+
 }  // namespace lpd

@@ -8,7 +8,7 @@ add_library(lpd_core
     src/shows.cpp
     src/checks.cpp
     src/sim_drone.cpp
-    src/sim_camera.cpp
+    src/sim_camera.cpp src/flight_box.cpp
     src/controller.cpp
     src/axis_hold.cpp
     src/circle_path.cpp

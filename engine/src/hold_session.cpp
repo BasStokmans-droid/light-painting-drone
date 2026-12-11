@@ -41,35 +41,104 @@ bool HoldSession::start_calibration(double now_s, const std::optional<PixelOffse
     return true;
 }
 
-bool HoldSession::near_home(bool with_forward) const {
-    // From the last frame's trusted positions: every direction the circle uses must be seen.
-    const Calibration& calibration = *calibration_;
+std::optional<BoxPoint> HoldSession::where(const std::optional<PixelOffset>& front,
+                                           const std::optional<PixelOffset>& side) const {
+    if (!calibration_ || !front) return std::nullopt;
+    BoxPoint point{.right_m = front->x_px / calibration_->right.px_per_m,
+                   .up_m = front->y_px / calibration_->up.px_per_m};
+    if (params_.with_side) {
+        if (!side || !calibration_->forward) return std::nullopt;
+        point.forward_m = side->x_px / calibration_->forward->px_per_m;
+    }
+    return point;
+}
+
+std::string HoldSession::path_refusal(const Show& path, bool needs_side) const {
+    if (stage_ != HoldStage::kHolding) return "not holding home";
+    if (path.waypoints.size() < 2) return "the path has fewer than two points";
+    if (needs_side && !calibration_->forward)
+        return "it moves forward and back, which needs the side sensor calibrated";
+    // From the last frame's trusted positions: every direction the path uses must be seen.
+    // A path that stays upright only needs the front sensor; forward then counts if it is seen.
     const auto& front = last_trusted_.front;
     const auto& side = last_trusted_.side;
-    if (!front || (with_forward && !side)) return false;
-    double forward_m = 0.0;
-    if (with_forward) forward_m = side->x_px / calibration.forward->px_per_m;
+    if (!front || (needs_side && !side)) return "a sensor it needs does not see the marker";
+    const Calibration& calibration = *calibration_;
     const double right_m = front->x_px / calibration.right.px_per_m;
     const double up_m = front->y_px / calibration.up.px_per_m;
-    return std::sqrt(right_m * right_m + up_m * up_m + forward_m * forward_m) <=
-           params_.start_radius_m;
+    const double forward_m =
+        side && calibration.forward ? side->x_px / calibration.forward->px_per_m : 0.0;
+    const double from_home_m = std::sqrt(right_m * right_m + up_m * up_m + forward_m * forward_m);
+    if (from_home_m > params_.start_radius_m)
+        return std::format("{:.0f} cm from home, more than {:.0f}", 100.0 * from_home_m,
+                           100.0 * params_.start_radius_m);
+    if (length(path.waypoints.front().position_m) > params_.start_radius_m)
+        return "the path does not start at home";
+    for (std::size_t i = 1; i < path.waypoints.size(); ++i) {
+        const Waypoint& from = path.waypoints[i - 1];
+        const Waypoint& to = path.waypoints[i];
+        if (to.time_s <= from.time_s) return "its times do not go up";
+        const double speed_mps =
+            length(to.position_m - from.position_m) / (to.time_s - from.time_s);
+        if (speed_mps > params_.path_max_mps)
+            return std::format("it asks for {:.0f} cm/s at {:.1f} s, more than {:.0f}",
+                               100.0 * speed_mps, from.time_s, 100.0 * params_.path_max_mps);
+    }
+    // The path is straight between its points, so it stays inside the box if they all do.
+    if (box_)
+        for (const Waypoint& point : path.waypoints)
+            if (!box_->contains({point.position_m.x, point.position_m.y, point.position_m.z},
+                                params_.box_margin_m))
+                return "it does not fit in the flight box";
+    return {};
 }
 
 bool HoldSession::start_circle(double now_s, CirclePlane plane) {
-    if (stage_ != HoldStage::kHolding) return false;
-    if (plane == CirclePlane::kHorizontal && !calibration_->forward) return false;
-    if (!near_home(plane == CirclePlane::kHorizontal)) return false;
-    plane_ = plane;
-    circle_start_s_ = circle_last_s_ = front_seen_s_ = side_seen_s_ = now_s;
-    circle_end_.clear();
-    stage_ = HoldStage::kCircling;
+    return start_path(now_s, circle_as_path(params_.circle, plane), "circle");
+}
+
+bool HoldSession::start_path(double now_s, const Show& path, std::string name) {
+    bool needs_side = false;
+    for (const Waypoint& point : path.waypoints)
+        needs_side = needs_side || std::abs(point.position_m.y) > 0.005;
+    const std::string refusal = path_refusal(path, needs_side);
+    if (!refusal.empty()) {
+        path_end_ = std::format("{} not started: {}", name, refusal);
+        return false;
+    }
+    path_ = path;
+    path_name_ = std::move(name);
+    path_needs_side_ = needs_side;
+    path_end_.clear();
+    path_start_s_ = path_last_s_ = front_seen_s_ = side_seen_s_ = now_s;
+    stage_ = HoldStage::kFollowing;
     return true;
 }
 
-void HoldSession::end_circle(std::string reason) {
-    if (stage_ != HoldStage::kCircling) return;
+HoldCommand HoldSession::keep_in_box(HoldCommand command, const Trusted& seen) const {
+    if (!box_ || !calibration_) return command;
+    const double margin_m = params_.box_margin_m;
+    // At or past the edge on one side: no more speed that way. Speed back in stays.
+    const auto limit = [margin_m](double& speed_mps, double at_m, double low_m, double high_m) {
+        if (at_m <= low_m + margin_m && speed_mps < 0.0) speed_mps = 0.0;
+        if (at_m >= high_m - margin_m && speed_mps > 0.0) speed_mps = 0.0;
+    };
+    if (seen.front) {
+        limit(command.right_mps, seen.front->x_px / calibration_->right.px_per_m, box_->min.right_m,
+              box_->max.right_m);
+        limit(command.up_mps, seen.front->y_px / calibration_->up.px_per_m, box_->min.up_m,
+              box_->max.up_m);
+    }
+    if (seen.side && calibration_->forward)
+        limit(command.forward_mps, seen.side->x_px / calibration_->forward->px_per_m,
+              box_->min.forward_m, box_->max.forward_m);
+    return command;
+}
+
+void HoldSession::end_path(std::string reason) {
+    if (stage_ != HoldStage::kFollowing) return;
     stage_ = HoldStage::kHolding;
-    circle_end_ = std::move(reason);
+    path_end_ = std::move(reason);
 }
 
 HoldCommand HoldSession::update(double now_s, const std::optional<PixelOffset>& front,
@@ -91,10 +160,14 @@ HoldCommand HoldSession::update(double now_s, const std::optional<PixelOffset>& 
             stage_ = resting_stage();
             return {};
         }
-        case HoldStage::kHolding:
-            return hold(trust(now_s, front, side));
-        case HoldStage::kCircling:
-            return circle(now_s, trust(now_s, front, side));
+        case HoldStage::kHolding: {
+            const Trusted seen = trust(now_s, front, side);
+            return keep_in_box(hold(seen), seen);
+        }
+        case HoldStage::kFollowing: {
+            const Trusted seen = trust(now_s, front, side);
+            return keep_in_box(follow(now_s, seen), seen);
+        }
     }
     return {};
 }
@@ -187,52 +260,52 @@ HoldCommand HoldSession::hold(const Trusted& seen) const {
     return command;
 }
 
-HoldCommand HoldSession::circle(double now_s, const Trusted& seen) {
-    const bool flat = plane_ == CirclePlane::kHorizontal;
-    const double dt_s = now_s - circle_last_s_;
-    circle_last_s_ = now_s;
+HoldCommand HoldSession::follow(double now_s, const Trusted& seen) {
+    const double dt_s = now_s - path_last_s_;
+    path_last_s_ = now_s;
     if (seen.front) front_seen_s_ = now_s;
     if (seen.side) side_seen_s_ = now_s;
-    // How long a sensor this circle needs has not been trusted.
+    // How long a sensor this path needs has not been trusted.
     const double front_gone_s = now_s - front_seen_s_;
-    const double side_gone_s = flat ? now_s - side_seen_s_ : 0.0;
-    // Gone too long: we no longer know where the drone is. Stop circling and hold home with
-    // what can still be trusted.
+    const double side_gone_s = path_needs_side_ ? now_s - side_seen_s_ : 0.0;
+    // Gone too long: we no longer know where the drone is. Stop and hold home with what can
+    // still be trusted.
     if (front_gone_s > params_.coast_s + params_.pause_s) {
-        end_circle(std::format("circle stopped: the front sensor {}", trust_text(front_trust_)));
+        end_path(
+            std::format("{} stopped: the front sensor {}", path_name_, trust_text(front_trust_)));
         return hold(seen);
     }
     if (side_gone_s > params_.coast_s + params_.pause_s) {
-        end_circle(std::format("circle stopped: the side sensor {}", trust_text(side_trust_)));
+        end_path(
+            std::format("{} stopped: the side sensor {}", path_name_, trust_text(side_trust_)));
         return hold(seen);
     }
-    // Gone longer than a short loss: the circle waits (its clock stands still) and the drone
+    // Gone longer than a short loss: the path waits (its clock stands still) and the drone
     // stays where it is, until the marker is back.
     const bool paused = front_gone_s > params_.coast_s || side_gone_s > params_.coast_s;
-    if (paused) circle_start_s_ += dt_s;
-    CirclePoint point = circle_point(params_.circle, now_s - circle_start_s_);
-    if (point.done) {
-        end_circle("circle done");
+    if (paused) path_start_s_ += dt_s;
+    const double time_s = now_s - path_start_s_;
+    if (time_s >= path_.duration_s()) {
+        end_path(path_name_ + " done");
         return hold(seen);
     }
-    if (paused) point.first_mps = point.second_mps = 0.0;
-    // Start from holding home in every direction, then let the circle's two directions follow
-    // the moving point instead. A sensor briefly lost: its directions fly the point's own speed,
-    // without a correction, until it is back.
+    const ShowSample point = sample(path_, time_s);
+    const Vec3 speed_mps = paused ? Vec3{} : point.velocity_mps;
+    // Each direction follows the moving point on its own sensor. A sensor briefly lost: its
+    // directions fly the point's own speed, without a correction, until it is back.
     const Calibration& calibration = *calibration_;
-    HoldCommand command = hold(seen);
+    HoldCommand command;
     command.right_mps = seen.front ? track_speed(params_.hold, calibration.right, seen.front->x_px,
-                                                 point.first_m, point.first_mps)
-                                   : point.first_mps;
-    if (flat)
+                                                 point.position_m.x, speed_mps.x)
+                                   : speed_mps.x;
+    command.up_mps = seen.front ? track_speed(params_.hold, calibration.up, seen.front->y_px,
+                                              point.position_m.z, speed_mps.z)
+                                : speed_mps.z;
+    if (calibration.forward)
         command.forward_mps = seen.side
                                   ? track_speed(params_.hold, *calibration.forward, seen.side->x_px,
-                                                point.second_m, point.second_mps)
-                                  : point.second_mps;
-    else
-        command.up_mps = seen.front ? track_speed(params_.hold, calibration.up, seen.front->y_px,
-                                                  point.second_m, point.second_mps)
-                                    : point.second_mps;
+                                                point.position_m.y, speed_mps.y)
+                                  : speed_mps.y;
     return command;
 }
 

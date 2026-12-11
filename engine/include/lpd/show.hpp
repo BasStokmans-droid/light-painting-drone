@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -70,5 +71,9 @@ struct StrokeShow {
 // settle, draw with the light on, repeat.
 StrokeShow make_stroke_show(const std::vector<Stroke>& strokes, const Vec3& start_m,
                             const StrokeShowParams& params = {});
+
+// A path for the drone to fly from home, as text: one point per line, "time_s right_m forward_m
+// up_m", in metres from home. Lines starting with # are notes. Nothing if a line can't be read.
+std::optional<Show> path_from_text(const std::string& text);
 
 }  // namespace lpd
