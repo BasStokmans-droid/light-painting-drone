@@ -1243,6 +1243,8 @@ int run_rift(const Options& options) {
     double next_report_s = 1.0;
     int rounds = 0;
     cv::Mat canvas(570, 1280, CV_8UC3);
+    cv::namedWindow(kRiftWindowName, cv::WINDOW_AUTOSIZE);
+    cv::moveWindow(kRiftWindowName, 0, 0);  // lower, the messages can fall off the screen
     while (!g_stop_requested) {
         const double now_s = seconds_since(run_start);
         // Everything rift_view sent since the last round; the newest report per sensor counts.
