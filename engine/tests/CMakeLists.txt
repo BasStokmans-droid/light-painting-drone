@@ -13,6 +13,7 @@ add_executable(lpd_core_tests
     test_show.cpp
     test_checks.cpp
     test_sim_drone.cpp
+    test_response_fit.cpp
     test_controller.cpp
     test_axis_hold.cpp
     test_circle_path.cpp

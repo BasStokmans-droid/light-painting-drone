@@ -36,6 +36,7 @@ control: that is the next test.
 | Calibration flight (C) from home, hold from the moment the code takes over | Works on hardware, indoors | Calibrated in both sensors, then held home steadily |
 | Safety checks against a sensor following the wrong spot (jumps, fence, height) | Flown on hardware | On 3 Dec they wrongly stopped both circles. With the fixes, no false alarm during either circle on 12 Dec; no real wrong spot to catch in that flight |
 | Simulated Rift room, fitted to the flight of 3 Dec | Works, simulation only | Reproduces the height alarm of 3 Dec. Calm air: 30 of 30 circles and paths finish, within 4.5 cm. Gusty air: 91 of 114, limited by the calibration (18% off on average) |
+| A log of every flight, and what it says about the drone (`lpd_flight_fit`) | Works on a recorded flight | The circle flight of 12 Dec: 0.56 s reaction sideways and 0.60 s forward (simulator: 0.55 s), 0.31 s up and down. The automatic log has not been used in a flight yet |
 | Paths from a file (P) | Works, simulation only | The upright 40 cm square, drawn to within 3 cm in calm simulated air; not flown yet |
 | Flight box (B): the space the drone may use | Tests only | The first version never recorded a point; rewritten on 12 Dec, not tried with the real sensors yet |
 | Camera calibration, up/down and forward/back hold, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |
