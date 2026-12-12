@@ -1,7 +1,8 @@
 #pragma once
 // The space the drone may use, like the boundary you draw for a VR headset: a box around home,
 // in metres from home. The flight code never steers the drone out of it, and doesn't start a path
-// that would leave it. recorded_box.hpp records one by carrying the drone along its edges.
+// that would leave it. recorded_box.hpp makes one from the
+// marked corners.
 
 namespace lpd {
 

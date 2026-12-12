@@ -571,3 +571,21 @@ The flight with the two circles gives:
 - The simulator's values are unchanged: one good flight is too little to tune on. The next flights will tell.
 
 158 automated tests pass. The new logging ran in a dry run without sensors, not in a flight yet.
+
+## 2026-12-12: marking the flight space corner by corner
+
+The flight box is now made by marking its eight corners, instead of carrying the drone along all its edges (B, never
+used with the real sensors). Hold the drone in a corner and press K; L removes the last corner. The screen says which
+corner is next: the four low ones in a round, then the same round high. Straight lines join the corners as they are
+marked, and after the eighth the space is drawn see-through in both sensors, so it is visible whether it worked. The
+corners don't have to form a perfect box.
+
+- The drone still flies inside a straight box that fits within the marked corners, drawn as a thin green rectangle.
+  One sensor cannot tell how far away the drone is, and a wall looks closer to the middle of the picture from far
+  away. Taking the innermost corner of each wall keeps the drone inside at every distance, but costs space: a
+  simulated room of 1.6 x 1.4 x 1.5 m leaves 1.15 x 0.79 x 1.09 m, before the 15 cm kept from every edge. Real 3D
+  positions from both sensors together would win that back.
+- The code does not take control while the corners are unfinished.
+
+Tested with made-up sensor messages of such a room and real key presses in the window, not with the real sensors yet.
+160 automated tests pass.

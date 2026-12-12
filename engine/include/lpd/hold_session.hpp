@@ -79,6 +79,7 @@ class HoldSession {
 
     // The space the drone may use (see flight_box.hpp). Without one, only the fence applies.
     void set_box(const FlightBox& box) { box_ = box; }
+    void clear_box() { box_.reset(); }
     const std::optional<FlightBox>& box() const { return box_; }
 
     // The code takes control: holds home if calibrated, otherwise hovers. The jump checks start

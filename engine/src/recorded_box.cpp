@@ -1,6 +1,7 @@
 #include "lpd/recorded_box.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <limits>
 #include <sstream>
@@ -8,10 +9,16 @@
 namespace lpd {
 namespace {
 
-void extend(std::optional<PixelRange>& range, double at_px) {
-    if (!range) range = PixelRange{at_px, at_px};
-    range->min_px = std::min(range->min_px, at_px);
-    range->max_px = std::max(range->max_px, at_px);
+// Flatter than this, the 15 cm the drone stays from every edge leaves almost nothing (about 45 cm).
+constexpr double kSmallest_px = 150.0;
+
+// Between the lower and the higher half of the values: the innermost one of each.
+std::optional<PixelRange> between_halves(std::array<double, kBoxCorners> at_px) {
+    std::ranges::sort(at_px);
+    const double low_px = at_px[kBoxCorners / 2 - 1];
+    const double high_px = at_px[kBoxCorners / 2];
+    if (high_px - low_px < kSmallest_px) return std::nullopt;
+    return PixelRange{low_px, high_px};
 }
 
 // One direction's edges in metres from home. The scale can be negative (the front sensor sees
@@ -29,17 +36,26 @@ void place(const std::optional<PixelRange>& range, const std::optional<double>& 
 
 }  // namespace
 
-void BoxRecorder::add(double now_s, const std::optional<LedDetection>& front,
-                      const std::optional<LedDetection>& side) {
-    if (front && front_guard_.plausible(now_s, front->x_px, front->y_px)) {
-        front_guard_.trust(now_s, front->x_px, front->y_px);
-        extend(box_.front_x, front->x_px);
-        extend(box_.front_y, front->y_px);
+std::optional<RecordedBox> box_from_corners(const std::vector<BoxCorner>& corners) {
+    if (corners.size() != kBoxCorners) return std::nullopt;
+    std::array<double, kBoxCorners> front_x{}, front_y{}, side_x{}, side_y{};
+    bool with_side = true;
+    for (std::size_t i = 0; i < kBoxCorners; ++i) {
+        front_x[i] = corners[i].front.x_px;
+        front_y[i] = corners[i].front.y_px;
+        with_side = with_side && corners[i].side.has_value();
+        side_x[i] = corners[i].side ? corners[i].side->x_px : 0.0;
+        side_y[i] = corners[i].side ? corners[i].side->y_px : 0.0;
     }
-    if (side && side_guard_.plausible(now_s, side->x_px, side->y_px)) {
-        side_guard_.trust(now_s, side->x_px, side->y_px);
-        extend(box_.side_x, side->x_px);
-    }
+    const auto x = between_halves(front_x);
+    const auto y = between_halves(front_y);
+    if (!x || !y) return std::nullopt;
+    RecordedBox box{.front_x = *x, .front_y = *y, .side_x = {}, .side_y = {}};
+    if (!with_side) return box;
+    box.side_x = between_halves(side_x);
+    box.side_y = between_halves(side_y);
+    if (!box.side_x || !box.side_y) return std::nullopt;
+    return box;
 }
 
 FlightBox box_from_home(const RecordedBox& box, const Calibration& calibration,
@@ -59,30 +75,32 @@ FlightBox box_from_home(const RecordedBox& box, const Calibration& calibration,
     return placed;
 }
 
-std::string recorded_box_to_text(const RecordedBox& box) {
+std::string corners_to_text(const std::vector<BoxCorner>& corners) {
     std::string text;
-    const auto line = [&text](const char* name, const std::optional<PixelRange>& range) {
-        if (range) text += std::format("{} {} {}\n", name, range->min_px, range->max_px);
-    };
-    line("front_x_px", box.front_x);
-    line("front_y_px", box.front_y);
-    line("side_x_px", box.side_x);
+    for (const BoxCorner& corner : corners) {
+        text += std::format("corner {} {}", corner.front.x_px, corner.front.y_px);
+        if (corner.side) text += std::format(" {} {}", corner.side->x_px, corner.side->y_px);
+        text += "\n";
+    }
     return text;
 }
 
-std::optional<RecordedBox> recorded_box_from_text(const std::string& text) {
-    RecordedBox box;
+std::optional<std::vector<BoxCorner>> corners_from_text(const std::string& text) {
+    std::vector<BoxCorner> corners;
     std::istringstream lines(text);
-    std::string name;
-    PixelRange range;
-    while (lines >> name >> range.min_px >> range.max_px) {
-        if (range.min_px > range.max_px) return std::nullopt;
-        if (name == "front_x_px") box.front_x = range;
-        if (name == "front_y_px") box.front_y = range;
-        if (name == "side_x_px") box.side_x = range;
+    std::string line;
+    while (std::getline(lines, line)) {
+        std::istringstream in(line);
+        std::string name;
+        BoxCorner corner;
+        if (!(in >> name >> corner.front.x_px >> corner.front.y_px) || name != "corner")
+            return std::nullopt;
+        LedDetection side;
+        if (in >> side.x_px >> side.y_px) corner.side = side;
+        corners.push_back(corner);
     }
-    if (!box.front_x || !box.front_y) return std::nullopt;
-    return box;
+    if (!box_from_corners(corners)) return std::nullopt;
+    return corners;
 }
 
 }  // namespace lpd
