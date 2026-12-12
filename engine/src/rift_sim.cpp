@@ -35,6 +35,14 @@ void RiftSim::step(const HoldCommand& command) {
     side_ = look(side_sensor_);
 }
 
+SpaceCorner RiftSim::corner_at(const Vec3& place_m) const {
+    const auto front = project(front_sensor_.camera, place_m);
+    const auto side = project(side_sensor_.camera, place_m);
+    if (!front || !side) return {};  // behind a sensor
+    return {.front = {.x_px = front->x_px, .y_px = front->y_px},
+            .side = {.x_px = side->x_px, .y_px = side->y_px}};
+}
+
 std::optional<PixelOffset> RiftSim::look(Sensor& sensor) {
     std::uniform_real_distribution<double> chance(0.0, 1.0);
     if (time_s_ < sensor.lost_until_s) return std::nullopt;

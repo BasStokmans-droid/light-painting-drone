@@ -593,3 +593,28 @@ real walls. K and L work in that window too.
 Tested with made-up sensor messages of such a room and real key presses. Then on both real sensors: the made-up space
 was drawn over the live pictures, and K marked the corner where the drone was lying. Marking a whole real room is
 still to do. 160 automated tests pass.
+
+## 2026-12-12: the drone bounced against a wall that wasn't there
+
+**Flown:** the eight corners of the real room were marked by flying to them with the remote, then a calibration and
+holding home. The square and the circles were refused, and at a second home point the drone kept drifting away and
+bouncing.
+
+Cause: the code did not use the marked room, but a straight box that fits inside it at any distance from the sensors.
+The room was marked crooked, so that box was much smaller. The second home was inside the room but outside the box:
+the code refused to steer towards the "wall", which was also the way home. The drone drifted until it was inside the
+box, was steered home again, and was stopped at the same edge, over and over.
+
+Now both sensors together tell where the drone is between the eight corners, so the crooked walls themselves count.
+In the log of that flight this puts the drone inside the marked room in 125 of 126 sampled rounds, and the two
+pictures agree within about 2 pixels.
+
+- The screen and the log show the nearest wall and its distance.
+- Home closer than 20 cm to a wall is refused, with the reason, before the code takes control.
+- The backward move of that calibration was cut short by the box, which made its forward scale wrong. A move that is
+  cut short now makes the calibration fail.
+- H now needs both sensors, and pressing it while holding no longer looks like a jumping marker.
+
+Tested: a simulated flight calibrates and flies the square in a crooked room with home 60 cm from a wall. The
+recorded home point, replayed through the tracker, now accepts the square and steers back after drifting. Not flown
+yet. In the simulated room the distances are within 12 cm near home. 162 automated tests pass.

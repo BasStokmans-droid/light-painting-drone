@@ -14,6 +14,7 @@
 #include <optional>
 #include <random>
 
+#include "lpd/flight_space.hpp"
 #include "lpd/hold_command.hpp"
 #include "lpd/home_point.hpp"
 #include "lpd/sim_camera.hpp"
@@ -60,6 +61,9 @@ class RiftSim {
     // What each sensor reports now, as an offset from where it sees home. Empty while lost.
     const std::optional<PixelOffset>& front() const { return front_; }
     const std::optional<PixelOffset>& side() const { return side_; }
+    // Where the sensors would see a light at this place (metres from home), without noise: to mark
+    // the corners of a simulated flight space.
+    SpaceCorner corner_at(const Vec3& place_m) const;
 
   private:
     struct Sensor {

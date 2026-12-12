@@ -38,7 +38,7 @@ control: that is the next test.
 | Simulated Rift room, fitted to the flight of 3 Dec | Works, simulation only | Reproduces the height alarm of 3 Dec. Calm air: 30 of 30 circles and paths finish, within 4.5 cm. Gusty air: 91 of 114, limited by the calibration (18% off on average) |
 | A log of every flight, and what it says about the drone (`lpd_flight_fit`) | Works on a recorded flight | The circle flight of 12 Dec: 0.56 s reaction sideways and 0.60 s forward (simulator: 0.55 s), 0.31 s up and down. The automatic log has not been used in a flight yet |
 | Paths from a file (P) | Works, simulation only | The upright 40 cm square, drawn to within 3 cm in calm simulated air; not flown yet |
-| Flight space: eight corners marked with K, drawn see-through over the live sensor pictures | One corner marked with the real sensors | A made-up room was marked, drawn and saved; a whole real room still to do, and not flown in yet |
+| Flight space: eight corners marked with K, drawn see-through over the live sensor pictures | Marking works on hardware | 12 Dec: a whole real room marked by flying to its corners. The walls were then placed wrong and the drone bounced; rewritten to use both sensors together, tested in simulation and on the recorded positions, not flown yet |
 | Camera calibration, up/down and forward/back hold, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |
 
 ## How the system works

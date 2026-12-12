@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "lpd/axis_hold.hpp"
@@ -56,6 +57,10 @@ class Calibrator {
                        const std::optional<PixelOffset>& side);
 
     bool running() const { return running_; }
+    // Flying one of the measured moves, not settling or going back home.
+    bool moving() const { return running_ && phase_ == Phase::kMoving; }
+    // Stops it without a result, for this reason.
+    void refuse(std::string why) { fail(std::move(why)); }
     // After it stops: the calibration, or nothing and failure() says why.
     const std::optional<Calibration>& result() const { return result_; }
     const std::string& failure() const { return failure_; }

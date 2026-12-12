@@ -423,4 +423,19 @@ TEST(HoldSession, TheCalibrationStaysInsideTheFlightBox) {
     session.set_box({{-1.0, -1.0, -1.0}, {0.1, 1.0, 1.0}});
     ASSERT_TRUE(session.start_calibration(0.0, lpd::PixelOffset{}, lpd::PixelOffset{}));
     EXPECT_EQ(session.update(0.1, lpd::PixelOffset{}, lpd::PixelOffset{}).right_mps, 0.0);
+    // A move cut short would measure a wrong scale, so it stops and keeps the old calibration.
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kHolding);
+    EXPECT_EQ(session.calibrator().failure(),
+              "a wall cut a move short: put home farther from the walls");
+}
+
+TEST(HoldSession, BelievesWhereBothSensorsTogetherPutTheDrone) {
+    // 26 cm left of home by the front picture alone, which would be too close to the wall, but
+    // both sensors together say the wall is still 40 cm away: it may steer on.
+    const lpd::PixelOffset at_26cm_left{52.0, 0.0};
+    auto session = holding();
+    start_at_home(session, 10.0, lpd::CirclePlane::kVertical);
+    session.set_box({{-0.4, -1.0, -1.0}, {1.0, 1.0, 1.0}});
+    session.set_place(lpd::BoxPoint{});
+    EXPECT_LT(session.update(16.0, at_26cm_left, lpd::PixelOffset{}).right_mps, 0.0);
 }

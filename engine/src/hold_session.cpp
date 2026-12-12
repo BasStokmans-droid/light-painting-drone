@@ -29,6 +29,10 @@ HoldSession::HoldSession(const HoldSessionParams& params)
 
 void HoldSession::take_control() {
     stage_ = resting_stage();
+    home_moved();
+}
+
+void HoldSession::home_moved() {
     front_guard_.reset();
     side_guard_.reset();
     last_trusted_ = {};
@@ -111,15 +115,19 @@ HoldCommand HoldSession::keep_in_box(HoldCommand command, const Trusted& seen) c
         if (at_m <= low_m + margin_m && speed_mps < 0.0) speed_mps = 0.0;
         if (at_m >= high_m - margin_m && speed_mps > 0.0) speed_mps = 0.0;
     };
-    if (seen.front) {
-        limit(command.right_mps, seen.front->x_px / calibration_->right.px_per_m, box_->min.right_m,
-              box_->max.right_m);
-        limit(command.up_mps, seen.front->y_px / calibration_->up.px_per_m, box_->min.up_m,
-              box_->max.up_m);
+    std::optional<BoxPoint> at = place_;
+    if (!at) {
+        at.emplace();  // a lost sensor's directions hover anyway
+        if (seen.front) {
+            at->right_m = seen.front->x_px / calibration_->right.px_per_m;
+            at->up_m = seen.front->y_px / calibration_->up.px_per_m;
+        }
+        if (seen.side && calibration_->forward)
+            at->forward_m = seen.side->x_px / calibration_->forward->px_per_m;
     }
-    if (seen.side && calibration_->forward)
-        limit(command.forward_mps, seen.side->x_px / calibration_->forward->px_per_m,
-              box_->min.forward_m, box_->max.forward_m);
+    limit(command.right_mps, at->right_m, box_->min.right_m, box_->max.right_m);
+    limit(command.up_mps, at->up_m, box_->min.up_m, box_->max.up_m);
+    limit(command.forward_mps, at->forward_m, box_->min.forward_m, box_->max.forward_m);
     return command;
 }
 
@@ -144,8 +152,13 @@ HoldCommand HoldSession::update(double now_s, const std::optional<PixelOffset>& 
             remember(now_s, seen);
             const HoldCommand command = calibrator_.update(now_s, seen.front, seen.side);
             // The calibration moves stay inside the flight box too (with the old calibration's
-            // scales: a box needs one). A move cut short there makes the calibration fail.
-            if (calibrator_.running()) return keep_in_box(command, seen);
+            // scales: a box needs one). A move cut short there would measure a wrong scale.
+            const HoldCommand allowed = keep_in_box(command, seen);
+            if (calibrator_.moving() &&
+                (allowed.right_mps != command.right_mps || allowed.up_mps != command.up_mps ||
+                 allowed.forward_mps != command.forward_mps))
+                calibrator_.refuse("a wall cut a move short: put home farther from the walls");
+            if (calibrator_.running()) return allowed;
             if (calibrator_.result()) calibration_ = calibrator_.result();
             stage_ = resting_stage();
             return {};

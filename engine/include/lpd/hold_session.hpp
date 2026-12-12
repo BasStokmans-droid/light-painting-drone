@@ -80,11 +80,17 @@ class HoldSession {
     // The space the drone may use (see flight_box.hpp). Without one, only the fence applies.
     void set_box(const FlightBox& box) { box_ = box; }
     void clear_box() { box_.reset(); }
+    // Where the drone is, in metres from home, if both sensors together can tell (see
+    // flight_space.hpp). Every round, before update. Without it, the box is checked with each
+    // sensor's own offset from home, which is less exact away from home.
+    void set_place(const std::optional<BoxPoint>& place) { place_ = place; }
     const std::optional<FlightBox>& box() const { return box_; }
 
     // The code takes control: holds home if calibrated, otherwise hovers. The jump checks start
     // fresh from wherever the drone is now: the remote may have flown it anywhere.
     void take_control();
+    // Home was moved: every offset from it changes at once, which is not the marker jumping.
+    void home_moved();
 
     // Starts the calibration flight. Returns false if a sensor it needs can't see the marker.
     // When it ends, the drone holds home with the new calibration, or with the old one if it
@@ -149,6 +155,7 @@ class HoldSession {
     HoldStage stage_ = HoldStage::kHovering;
     std::optional<Calibration> calibration_;
     std::optional<FlightBox> box_;
+    std::optional<BoxPoint> place_;
     Calibrator calibrator_;
     double path_start_s_ = 0.0;
     double path_last_s_ = 0.0;   // the last update during a path

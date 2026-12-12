@@ -1,0 +1,160 @@
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <utility>
+#include <vector>
+
+#include "lpd/flight_space.hpp"
+#include "lpd/hold_session.hpp"
+#include "lpd/rift_sim.hpp"
+
+namespace {
+
+// A real, crooked room, marked by flying to its corners on 2026-12-12, and that flight's
+// calibration.
+const std::vector<lpd::SpaceCorner> kRealRoom = *lpd::corners_from_text(
+    "corner 900.3 793.7 415.7 807.2\ncorner 508.5 704.7 442.5 660.5\n"
+    "corner 635.7 609 691.6 644\ncorner 912.1 636.4 847 766.9\n"
+    "corner 1249.3 242.7 289.4 295.4\ncorner 394.1 243.9 444.5 352.1\n"
+    "corner 662 304.2 731.5 354.6\ncorner 1041 338.5 891.4 373.1\n");
+const lpd::Calibration kRealCalibration{.right = {-270.5},
+                                        .up = {-221.5},
+                                        .forward = lpd::AxisScale{-207.5},
+                                        .side_up = lpd::AxisScale{-216.2}};
+
+lpd::LedDetection at(double x_px, double y_px) { return {.x_px = x_px, .y_px = y_px}; }
+
+// No gusts, noise or lost markers: the code's own error only.
+lpd::RiftSimParams calm() {
+    lpd::RiftSimParams params;
+    params.drone.gust_mps = {};
+    params.noise_px = 0.0;
+    params.front_losses_per_s = params.side_losses_per_s = 0.0;
+    return params;
+}
+
+// A simulated room around home, with every corner up to 8 cm out of place: home is closest to
+// the left wall (60 cm), as in the flight that went wrong.
+std::vector<lpd::SpaceCorner> crooked_room(const lpd::RiftSim& sim) {
+    const std::vector<lpd::Vec3> corners_m{
+        {-1.10, 0.72, -0.62}, {0.60, 0.65, -0.60}, {0.66, -0.92, -0.58}, {-1.05, -0.88, -0.65},
+        {-1.14, 0.70, 0.92},  {0.63, 0.74, 0.98},  {0.60, -0.85, 1.00},  {-1.12, -0.94, 0.95}};
+    std::vector<lpd::SpaceCorner> corners;
+    for (const lpd::Vec3& corner_m : corners_m) corners.push_back(sim.corner_at(corner_m));
+    return corners;
+}
+
+const lpd::Calibration kSimCalibration{.right = {-270.5},
+                                       .up = {-318.2},
+                                       .forward = lpd::AxisScale{-289.3},
+                                       .side_up = lpd::AxisScale{-266.8}};
+
+}  // namespace
+
+TEST(FlightSpace, TheHomeThatWasRefusedWasInsideTheRealRoom) {
+    // The home of 2026-12-12 at which the drone bounced against a wall that wasn't there.
+    const auto space =
+        lpd::space_around_home(kRealRoom, kRealCalibration, at(614.6, 519.6), at(553.3, 550.0));
+    ASSERT_TRUE(space.has_value());
+    EXPECT_NEAR(space->home.left, 0.84, 0.05);
+    EXPECT_NEAR(space->home.up, 0.39, 0.05);
+    EXPECT_TRUE(space->walls.contains({}, 0.15));
+}
+
+TEST(FlightSpace, EveryCornerIsWhereItWasMarked) {
+    for (std::size_t i = 0; i < kRealRoom.size(); ++i) {
+        const auto place = lpd::place_in_space(kRealRoom, kRealRoom[i].front, kRealRoom[i].side);
+        ASSERT_TRUE(place.has_value());
+        EXPECT_NEAR(place->left, i % 4 == 1 || i % 4 == 2 ? 1.0 : 0.0, 0.01);
+        EXPECT_NEAR(place->back, i % 4 >= 2 ? 1.0 : 0.0, 0.01);
+        EXPECT_NEAR(place->up, i >= 4 ? 1.0 : 0.0, 0.01);
+    }
+}
+
+TEST(FlightSpace, MeasuresMetresFromHomeInASimulatedRoom) {
+    const lpd::RiftSim sim(calm());
+    const auto corners = crooked_room(sim);
+    const auto home = sim.corner_at({});
+    const auto space = lpd::space_around_home(corners, kSimCalibration, home.front, home.side);
+    ASSERT_TRUE(space.has_value());
+    for (const double x : {-0.6, -0.3, 0.0, 0.3})
+        for (const double y : {-0.3, 0.0, 0.3})
+            for (const double z : {-0.3, 0.0, 0.3}) {
+                const auto seen = sim.corner_at({x, y, z});
+                const auto place = lpd::place_in_space(corners, seen.front, seen.side);
+                ASSERT_TRUE(place.has_value());
+                const auto found = space->from_home(*place);
+                // Within the 15 cm the drone keeps from every wall.
+                EXPECT_NEAR(found.right_m, x, 0.12) << x << " " << y << " " << z;
+                EXPECT_NEAR(found.forward_m, y, 0.12) << x << " " << y << " " << z;
+                EXPECT_NEAR(found.up_m, z, 0.12) << x << " " << y << " " << z;
+            }
+}
+
+TEST(FlightSpace, NamesTheNearestWall) {
+    const lpd::FlightBox walls{{-1.0, -0.9, -0.8}, {0.6, 0.7, 1.0}};
+    EXPECT_STREQ(lpd::nearest_wall(walls, {}).name, "left wall");
+    EXPECT_DOUBLE_EQ(lpd::nearest_wall(walls, {}).distance_m, 0.6);
+    EXPECT_STREQ(lpd::nearest_wall(walls, {0.0, 0.0, 0.9}).name, "ceiling");
+}
+
+TEST(FlightSpace, RefusesAMarkerThatDoesNotFitBothPictures) {
+    // As if the side sensor followed a lamp, or was moved after marking.
+    EXPECT_FALSE(lpd::place_in_space(kRealRoom, at(614.6, 519.6), at(553.3, 250.0)).has_value());
+}
+
+TEST(FlightSpace, RefusesCornersWithoutRoomBetweenThem) {
+    auto corners = kRealRoom;
+    corners.pop_back();
+    EXPECT_FALSE(lpd::is_space(corners));
+    auto flat = kRealRoom;  // the high round marked at the same height as the low one
+    for (std::size_t i = 0; i < 4; ++i) flat[i + 4] = flat[i];
+    EXPECT_FALSE(lpd::is_space(flat));
+    auto crossed = kRealRoom;  // the high round in another order than the low one
+    std::swap(crossed[5], crossed[7]);
+    EXPECT_FALSE(lpd::is_space(crossed));
+}
+
+TEST(FlightSpace, SurvivesSavingAndRefusesAnIncompleteFile) {
+    const auto loaded = lpd::corners_from_text(lpd::corners_to_text(kRealRoom));
+    ASSERT_TRUE(loaded.has_value());
+    EXPECT_DOUBLE_EQ(loaded->at(3).side.y_px, 766.9);
+    EXPECT_FALSE(lpd::corners_from_text("corner 400 700 200 650\n").has_value());
+    EXPECT_FALSE(lpd::corners_from_text("front_x_px 100 900\n").has_value());
+}
+
+// The whole flight as on 2026-12-12, simulated: calibrate, hold and fly the square, with home near
+// the left wall of a crooked room.
+TEST(FlightSpace, CalibratesAndFliesTheSquareNearAWallOfACrookedRoom) {
+    lpd::RiftSim sim(calm());
+    const auto corners = crooked_room(sim);
+    const auto home = sim.corner_at({});
+    lpd::HoldSession session({.with_side = true});
+    session.set_calibration(kSimCalibration);
+    const auto fly = [&](double seconds, lpd::HoldStage while_in) {
+        for (const double end_s = sim.time_s() + seconds; sim.time_s() < end_s;) {
+            const auto space =
+                lpd::space_around_home(corners, *session.calibration(), home.front, home.side);
+            ASSERT_TRUE(space.has_value());
+            session.set_box(space->walls);
+            const auto seen = sim.corner_at(sim.position_m());
+            const auto place = lpd::place_in_space(corners, seen.front, seen.side);
+            ASSERT_TRUE(place.has_value());
+            session.set_place(space->from_home(*place));
+            sim.step(session.update(sim.time_s(), sim.front(), sim.side()));
+            if (session.stage() != while_in) return;
+        }
+    };
+    session.take_control();
+    fly(5.0, lpd::HoldStage::kHolding);
+    ASSERT_TRUE(session.start_calibration(sim.time_s(), sim.front(), sim.side()));
+    fly(120.0, lpd::HoldStage::kCalibrating);
+    ASSERT_TRUE(session.calibrator().result().has_value()) << session.calibrator().failure();
+    fly(5.0, lpd::HoldStage::kHolding);
+    const auto square = lpd::path_from_text(
+        "0 0 0 0\n2.5 0 0 0.2\n8.5 -0.4 0 0.2\n14.5 -0.4 0 -0.2\n20.5 0 0 -0.2\n24 0 0 0\n");
+    ASSERT_TRUE(session.start_path(sim.time_s(), *square)) << session.path_end();
+    fly(40.0, lpd::HoldStage::kFollowing);
+    EXPECT_EQ(session.path_end(), "path done");
+    EXPECT_LT(std::abs(sim.position_m().x), 0.1);
+}
