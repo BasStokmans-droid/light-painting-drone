@@ -1,6 +1,7 @@
 #pragma once
 
 #include <deque>
+#include <random>
 
 #include "lpd/vec3.hpp"
 
@@ -13,6 +14,12 @@ struct SimDroneParams {
     double response_time_s = 0.30;   // how fast the speed follows a command (inertia)
     double max_speed_mps = 2.0;      // the drone refuses anything faster
     Vec3 drift_mps{0.05, 0.0, 0.0};  // steady air flow pushing it sideways
+    // Gusts: air that pushes it a little, changing all the time. Per direction, how strong they
+    // typically are (m/s), and about how long one lasts. Measured on 2026-12-03 while holding:
+    // about 2 cm/s sideways and forward, 1 cm/s up and down.
+    Vec3 gust_mps{};
+    double gust_time_s = 2.0;
+    unsigned seed = 1;  // the same seed gives the same gusts
 };
 
 // A point-mass drone that is steered with velocity commands, like Virtual Stick.
@@ -33,6 +40,8 @@ class SimDrone {
     Vec3 position_m_;
     Vec3 velocity_mps_;
     std::deque<Vec3> commands_in_flight_;  // sent, but not yet arrived at the drone
+    Vec3 gust_now_mps_;
+    std::mt19937 random_;
 };
 
 }  // namespace lpd

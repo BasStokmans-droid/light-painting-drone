@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <sstream>
 
 namespace lpd {
 
@@ -76,6 +77,23 @@ StrokeShow make_stroke_show(const std::vector<Stroke>& strokes, const Vec3& star
         result.cues.push_back({stroke.name, start_s, time_s});
     }
     return result;
+}
+
+std::optional<Show> path_from_text(const std::string& text) {
+    Show path;
+    std::istringstream lines(text);
+    std::string line;
+    while (std::getline(lines, line)) {
+        const auto first = line.find_first_not_of(" \t\r");
+        if (first == std::string::npos || line[first] == '#') continue;
+        std::istringstream fields(line);
+        Waypoint point;
+        if (!(fields >> point.time_s >> point.position_m.x >> point.position_m.y >>
+              point.position_m.z))
+            return std::nullopt;
+        path.waypoints.push_back(point);
+    }
+    return path;
 }
 
 }  // namespace lpd

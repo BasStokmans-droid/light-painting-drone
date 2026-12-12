@@ -1,5 +1,7 @@
 #pragma once
 
+#include "lpd/show.hpp"
+
 namespace lpd {
 
 // A circle for the drone to fly around its home point, slowly, in one of two planes.
@@ -28,5 +30,9 @@ struct CirclePoint {
 
 // The point at time_s since the circle started. One lap takes lap_s + ramp_s seconds in all.
 CirclePoint circle_point(const CircleParams& params, double time_s);
+
+// The same circle as a path (see show.hpp): its point every 0.1 s, in metres from home (x right,
+// y forward, z up), in the plane it is flown in.
+Show circle_as_path(const CircleParams& params, CirclePlane plane);
 
 }  // namespace lpd

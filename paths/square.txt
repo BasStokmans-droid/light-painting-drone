@@ -1,0 +1,14 @@
+# An upright square of 40 cm, to the left of home like the upright circle: home is the middle of
+# its right side. 8 cm/s along the sides, and a one-second stop in each corner so the drone
+# doesn't overshoot it.
+# time_s  right_m  forward_m  up_m
+0.0     0.0     0.0   0.0
+2.5     0.0     0.0   0.2
+3.5     0.0     0.0   0.2
+8.5    -0.4     0.0   0.2
+9.5    -0.4     0.0   0.2
+14.5   -0.4     0.0  -0.2
+15.5   -0.4     0.0  -0.2
+20.5    0.0     0.0  -0.2
+21.5    0.0     0.0  -0.2
+24.0    0.0     0.0   0.0

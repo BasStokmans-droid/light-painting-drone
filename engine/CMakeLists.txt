@@ -8,6 +8,7 @@ add_library(lpd_core
     src/shows.cpp
     src/checks.cpp
     src/sim_drone.cpp
+    src/sim_camera.cpp src/flight_box.cpp
     src/controller.cpp
     src/axis_hold.cpp
     src/circle_path.cpp
@@ -59,7 +60,7 @@ FetchContent_MakeAvailable(opencv)
 # Finding the LED in camera images. Separate from lpd_core, which stays free of OpenCV.
 add_library(lpd_tracking src/led_tracker.cpp src/hold_session.cpp src/calibration.cpp src/dark_predictor.cpp
     src/camera_list.cpp src/position_fusion.cpp src/motion_detector.cpp
-    src/led_lock.cpp)
+    src/led_lock.cpp src/rift_sim.cpp)
 target_include_directories(lpd_tracking PUBLIC include)
 # OpenCV built inside this project does not publish its header folders, so they are listed here.
 target_include_directories(lpd_tracking SYSTEM PUBLIC "${CMAKE_BINARY_DIR}" "${opencv_SOURCE_DIR}/include")
@@ -74,6 +75,9 @@ endif()
 
 add_executable(lpd_tracker apps/tracker_main.cpp)
 target_link_libraries(lpd_tracker PRIVATE lpd_tracking lpd_net opencv_imgcodecs opencv_videoio opencv_highgui lpd_warnings)
+
+add_executable(lpd_flight_sim apps/flight_sim_main.cpp)
+target_link_libraries(lpd_flight_sim PRIVATE lpd_tracking lpd_warnings)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)
