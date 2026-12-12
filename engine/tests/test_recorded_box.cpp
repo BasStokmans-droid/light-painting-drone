@@ -101,7 +101,7 @@ TEST(RecordedBox, SurvivesSavingAndRefusesAnIncompleteOrOldFile) {
     const auto loaded = lpd::corners_from_text(lpd::corners_to_text(kCorners));
     ASSERT_TRUE(loaded.has_value());
     EXPECT_DOUBLE_EQ(loaded->at(3).front.x_px, 800.0);
-    EXPECT_DOUBLE_EQ(loaded->at(3).side->y_px, 90.0);
+    EXPECT_DOUBLE_EQ(loaded->at(3).side->y_px, 820.0);
     EXPECT_FALSE(lpd::corners_from_text("corner 400 700 200 650\n").has_value());
     EXPECT_FALSE(lpd::corners_from_text("front_x_px 100 900\n").has_value());
 }

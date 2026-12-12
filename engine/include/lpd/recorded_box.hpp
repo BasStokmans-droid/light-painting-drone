@@ -4,11 +4,11 @@
 // between marking and flying: the walls stay where they are in the pictures, as long as the
 // sensors don't move.
 
-#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "lpd/box_walls.hpp"
 #include "lpd/calibration.hpp"
 #include "lpd/flight_box.hpp"
 #include "lpd/home_point.hpp"
@@ -19,10 +19,6 @@ struct BoxCorner {
     LedDetection front;
     std::optional<LedDetection> side;  // empty without a side sensor
 };
-
-// The order they are marked in: round the four low ones, then the same round for the high ones. So
-// corner i + 4 is above corner i, which is how the screen knows which edges to draw.
-constexpr std::size_t kBoxCorners = 8;
 
 struct PixelRange {
     double min_px = 0.0;

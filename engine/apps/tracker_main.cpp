@@ -87,6 +87,7 @@
 #include "lpd/rift_message.hpp"
 #include "lpd/udp_led_link.hpp"
 #include "lpd/udp_receiver.hpp"
+#include "lpd/udp_sender.hpp"
 
 namespace {
 
@@ -1000,7 +1001,7 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
 constexpr double kRiftFresh_s = 0.15;  // older than this, a sensor's report counts as no report
 constexpr double kRiftScale = 0.5;     // the 1280 x 960 pictures drawn at half size
 const char* const kRiftWindowName =
-    "Rift sensors (H home, Space control, C calibrate, V upright circle, O flat circle, X stop, "
+    "Flight tracker (H home, Space control, C calibrate, V upright circle, O flat circle, X stop, "
     "K corner, L remove corner, Esc)";
 
 // One Rift sensor as the tracker sees it: its newest report, when it came, and its home.
@@ -1034,6 +1035,24 @@ std::string rift_status(const RiftView& view, double now_s, const char* refused)
     return view.latest->dark ? "marker (in a blink)" : "marker";
 }
 
+// Sends the flight space to rift_view, which draws it over the live pictures: "space NAME X Y X Y
+// ..." with the corners as that sensor sees them, and "text ..." with what to do next.
+void send_space(lpd::UdpSender& live_view, const Flight& flight, const RiftView& front,
+                const RiftView& side, double now_s) {
+    std::string front_text = "space " + front.name;
+    std::string side_text = "space " + side.name;
+    for (const lpd::BoxCorner& corner : flight.corners()) {
+        front_text += std::format(" {:.1f} {:.1f}", corner.front.x_px, corner.front.y_px);
+        if (corner.side)
+            side_text += std::format(" {:.1f} {:.1f}", corner.side->x_px, corner.side->y_px);
+    }
+    live_view.send(front_text);
+    live_view.send(side_text);
+    const auto* notice = flight.notice(now_s);
+    live_view.send(std::format("text {}{}", flight.corner_prompt(),
+                               notice ? "   [" + notice->text + "]" : std::string{}));
+}
+
 // A position in a sensor's picture, in its half of the window.
 cv::Point rift_point(double x_px, double y_px) {
     return {static_cast<int>(x_px * kRiftScale), static_cast<int>(y_px * kRiftScale)};
@@ -1045,13 +1064,11 @@ cv::Point rift_point(double x_px, double y_px) {
 void draw_space(cv::Mat panel, const std::vector<cv::Point>& corners,
                 const std::optional<lpd::PixelRange>& x, const std::optional<lpd::PixelRange>& y) {
     const cv::Scalar colour{230, 160, 40};
-    constexpr std::array<std::array<int, 4>, 6> kWalls{
-        {{0, 1, 2, 3}, {4, 5, 6, 7}, {0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}}};
-    for (const auto& wall : kWalls) {
+    for (const auto& wall : lpd::kBoxWalls) {
         std::vector<cv::Point> marked;
         for (std::size_t i = 0; i < wall.size(); ++i) {
-            const auto from = static_cast<std::size_t>(wall[i]);
-            const auto to = static_cast<std::size_t>(wall[(i + 1) % wall.size()]);
+            const std::size_t from = wall[i];
+            const std::size_t to = wall[(i + 1) % wall.size()];
             if (from < corners.size()) marked.push_back(corners[from]);
             if (from < corners.size() && to < corners.size())
                 cv::line(panel, corners[from], corners[to], colour, 1, cv::LINE_AA);
@@ -1179,6 +1196,8 @@ int run_rift(const Options& options) {
         flight.emplace(options.bridge, with_side,
                        options.calibration.empty() ? "rift_calibration.txt" : options.calibration,
                        options.box.empty() ? "flight_box.txt" : options.box);
+    // rift_view listens one port higher, for the flight space.
+    lpd::UdpSender live_view("127.0.0.1", static_cast<std::uint16_t>(options.rift_port + 1));
     std::cout << "Listening for rift_view on port " << options.rift_port
               << ". Start it with --send " << options.rift_port << ".\n";
 
@@ -1189,7 +1208,9 @@ int run_rift(const Options& options) {
     while (!g_stop_requested) {
         const double now_s = seconds_since(run_start);
         // Everything rift_view sent since the last round; the newest report per sensor counts.
+        std::string live_view_keys;  // K and L also work in rift_view's window
         while (const auto message = receiver->receive()) {
+            if (message->starts_with("key ")) live_view_keys += message->substr(4);
             const auto sighting = lpd::parse_rift_message(*message);
             if (!sighting) continue;
             for (RiftView* view : {&front, &side}) {
@@ -1295,9 +1316,14 @@ int run_rift(const Options& options) {
         if ((key == 'o' || key == 'O') && flight)
             flight->start_circle(now_s, lpd::CirclePlane::kHorizontal);
         if ((key == 'x' || key == 'X') && flight) flight->stop_path();
-        if ((key == 'k' || key == 'K') && flight)
-            flight->mark_corner(now_s, front_marker, side_marker);
-        if ((key == 'l' || key == 'L') && flight) flight->remove_corner(now_s);
+        if (key > 0) live_view_keys += static_cast<char>(key);
+        for (const char pressed : live_view_keys) {
+            if (!flight) break;
+            if (pressed == 'k' || pressed == 'K')
+                flight->mark_corner(now_s, front_marker, side_marker);
+            if (pressed == 'l' || pressed == 'L') flight->remove_corner(now_s);
+        }
+        if (flight) send_space(live_view, *flight, front, side, now_s);
         if ((key == 'p' || key == 'P') && flight) {
             if (options.path.empty())
                 std::cout << "To fly a path: start with --path FILE (see paths/square.txt).\n";

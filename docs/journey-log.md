@@ -587,5 +587,9 @@ corners don't have to form a perfect box.
   positions from both sensors together would win that back.
 - The code does not take control while the corners are unfinished.
 
-Tested with made-up sensor messages of such a room and real key presses in the window, not with the real sensors yet.
-160 automated tests pass.
+The same see-through space is also drawn over the live sensor pictures in rift_view, so it can be compared with the
+real walls. K and L work in that window too.
+
+Tested with made-up sensor messages of such a room and real key presses. Then on both real sensors: the made-up space
+was drawn over the live pictures, and K marked the corner where the drone was lying. Marking a whole real room is
+still to do. 160 automated tests pass.
