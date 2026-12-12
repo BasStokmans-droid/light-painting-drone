@@ -449,16 +449,14 @@ class Flight {
 
     // What to do next for the flight space, or empty when it's finished or the code steers.
     std::string corner_prompt() const {
-        // From where the drone stands, facing the front sensor with the side sensor on its left.
-        static constexpr std::array<const char*, 4> kWhere{
-            "near both sensors", "near the front sensor, far from the side one",
-            "far from both sensors", "near the side sensor, far from the front one"};
+        // As seen from the front sensor, looking into the room: the side sensor is on the right.
+        static constexpr std::array<const char*, 4> kWhere{"front right", "front left", "back left",
+                                                           "back right"};
         if (in_control_ || box_) return {};
         if (corners_.size() == lpd::kBoxCorners) return "These corners don't work: L removes one";
         const std::size_t next = corners_.size();
-        return std::format("Corner {} of {}: {}, {}. K marks, L removes", next + 1,
-                           lpd::kBoxCorners, next < kWhere.size() ? "LOW" : "HIGH",
-                           kWhere[next % kWhere.size()]);
+        return std::format("Corner {} of {}: {} {}. K marks, L removes", next + 1, lpd::kBoxCorners,
+                           next < kWhere.size() ? "LOW" : "HIGH", kWhere[next % kWhere.size()]);
     }
 
     // K: the drone is in a corner of the space it may use. The last one finishes and saves it.
