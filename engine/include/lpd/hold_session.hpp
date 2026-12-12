@@ -80,10 +80,6 @@ class HoldSession {
     // The space the drone may use (see flight_box.hpp). Without one, only the fence applies.
     void set_box(const FlightBox& box) { box_ = box; }
     const std::optional<FlightBox>& box() const { return box_; }
-    // Where the drone is, in metres from home, by the calibration: nothing without one, or when
-    // a sensor it needs (the side sensor too, if there is one) does not see the marker.
-    std::optional<BoxPoint> where(const std::optional<PixelOffset>& front,
-                                  const std::optional<PixelOffset>& side) const;
 
     // The code takes control: holds home if calibrated, otherwise hovers. The jump checks start
     // fresh from wherever the drone is now: the remote may have flown it anywhere.

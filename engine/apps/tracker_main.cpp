@@ -27,12 +27,13 @@
 // before the first one it only hovers. V flies one upright circle around home, O one flat
 // circle, P flies the path in --path FILE (a list of timed points from home, see
 // paths/square.txt), X stops a circle or path; all end in holding.
-// B records the flight box (kept in flight_box.txt unless --box says otherwise): with a
-// calibration and home set, not in control, carry the drone along the edges of the space it may
-// use, low and high, and press B again. From then on it never steers closer than 15 cm to the
-// box's edges, and a circle that would not fit does not start.
-// It never steers on a marker that jumped farther than the drone can move, that is more than
-// 80 cm from home, or whose height the two sensors disagree on: those directions hover.
+// B records the flight box (kept in flight_box.txt unless --box says otherwise): not in
+// control and with the motors off, carry the drone along the edges of the space it may use, low
+// and high, and press B again. It is kept as the sensors see it, so it stays in place when home or
+// the calibration changes, but not when a sensor is moved. From then on it never steers closer than
+// 15 cm to the box's edges, and a circle that would not fit does not start. It never steers on a
+// marker that jumped farther than the drone can move, that is more than 80 cm from home, or whose
+// height the two sensors disagree on: those directions hover.
 //
 // Cameras are picked by part of their name (the numbers Windows gives them can change):
 // the front camera is "UGREEN" unless --front says otherwise, and --side adds a second camera
@@ -77,6 +78,7 @@
 #include "lpd/led_tracker.hpp"
 #include "lpd/motion_detector.hpp"
 #include "lpd/position_fusion.hpp"
+#include "lpd/recorded_box.hpp"
 #include "lpd/rift_message.hpp"
 #include "lpd/udp_led_link.hpp"
 #include "lpd/udp_receiver.hpp"
@@ -326,7 +328,8 @@ class Flight {
            std::string box_path = {})
         : session_(lpd::HoldSessionParams{.with_side = with_side}),
           calibration_path_(std::move(calibration_path)),
-          box_path_(std::move(box_path)) {
+          box_path_(std::move(box_path)),
+          with_side_(with_side) {
         if (tablet_ipv4.empty())
             std::cout << "Dry run: nothing is sent to the drone.\n";
         else
@@ -340,7 +343,7 @@ class Flight {
     lpd::HoldStage stage() const { return session_.stage(); }
     // The stage, with the calibration step while calibrating, for the screen.
     std::string stage_label() const {
-        if (box_recorder_) return "recording the flight box: " + box_text();
+        if (box_recorder_) return "recording the flight box: " + box_size(box_recorder_->box());
         if (!in_control_) return "remote";
         if (session_.stage() == lpd::HoldStage::kCalibrating)
             return "calibrating: " + session_.calibrator().step();
@@ -364,6 +367,10 @@ class Flight {
 
     // Takes control and holds home, or only hovers without a calibration.
     void take_control() {
+        if (box_recorder_) {
+            box_recorder_.reset();
+            std::cout << "Flight box recording stopped, not saved.\n";
+        }
         session_.take_control();
         if (bridge_) bridge_->virtual_stick(true);
         in_control_ = true;
@@ -434,31 +441,41 @@ class Flight {
     }
 
     // B starts recording the flight box: carry the drone (motors off, light on) along the edges
-    // of the space it may use, low and high. B again saves it. Needs a calibration and home.
+    // of the space it may use, low and high. B again saves it.
     void toggle_box_recording() {
-        if (box_recorder_) {
-            const auto box = box_recorder_->box();
-            box_recorder_.reset();
-            if (!box || !box->contains({}, 0.05)) {
-                std::cout << "Flight box not saved: home must be inside it.\n";
+        if (!box_recorder_) {
+            if (in_control_) {
+                std::cout << "To record the flight box: hand back first (Space), motors off.\n";
                 return;
             }
-            session_.set_box(*box);
-            std::cout << "Flight box: " << box_text() << "\n";
-            if (box_path_.empty()) return;
-            std::ofstream file(box_path_);
-            file << lpd::flight_box_to_text(*box);
-            std::cout << (file ? "Saved to " : "Could not save to ") << box_path_ << "\n";
+            box_recorder_.emplace();
+            std::cout << "Recording the flight box: carry the drone along the edges, low and "
+                         "high, in view of the sensors. B again saves it.\n";
             return;
         }
-        if (in_control_ || !session_.calibration()) {
-            std::cout << "To record the flight box: a calibration, home set (H), motors off, and "
-                         "not in control.\n";
+        const lpd::RecordedBox box = box_recorder_->box();
+        box_recorder_.reset();
+        if (!usable(box)) {
+            std::cout << "Flight box not saved: a sensor never saw the marker.\n";
             return;
         }
-        box_recorder_.emplace();
-        std::cout << "Recording the flight box: carry the drone along the edges, low and high. "
-                     "B again saves it.\n";
+        recorded_box_ = box;
+        std::cout << "Flight box: " << box_size(box) << "\n";
+        if (box_path_.empty()) return;
+        std::ofstream file(box_path_);
+        file << lpd::recorded_box_to_text(box);
+        std::cout << (file ? "Saved to " : "Could not save to ") << box_path_ << "\n";
+    }
+
+    // Every round, before update: grows the box while B records it, and places the recorded box
+    // around the home and the calibration of now, so it stays where the walls are.
+    void update_box(double now_s, const std::optional<lpd::LedDetection>& front,
+                    const std::optional<lpd::LedDetection>& side, const lpd::HomePoint& front_home,
+                    const lpd::HomePoint& side_home) {
+        if (box_recorder_) box_recorder_->add(now_s, front, side);
+        if (recorded_box_ && session_.calibration())
+            session_.set_box(
+                lpd::box_from_home(*recorded_box_, *session_.calibration(), front_home, side_home));
     }
 
     // A command as the camera will see it, in pixels per second. Zero without a calibration.
@@ -487,13 +504,6 @@ class Flight {
     lpd::HoldCommand update(double now_s, const std::optional<lpd::PixelOffset>& front,
                             const std::optional<lpd::PixelOffset>& side) {
         if (!in_control_) return {};
-        // Not beyond the fence: the drone never steers there anyway, and a stray reflection
-        // there would stretch the box.
-        if (box_recorder_)
-            if (const auto at = session_.where(front, side);
-                at && std::hypot(at->right_m, at->forward_m, at->up_m) <=
-                          lpd::HoldSessionParams{}.fence_m)
-                box_recorder_->add(*at);
         const lpd::HoldCommand command = session_.update(now_s, front, side);
         if (bridge_) bridge_->send_speed(command.right_mps, command.forward_mps, command.up_mps);
         if (session_.stage() != shown_stage_) report_new_stage(now_s);
@@ -528,25 +538,35 @@ class Flight {
             return;
         }
         const std::string text{std::istreambuf_iterator<char>(file), {}};
-        const auto box = lpd::flight_box_from_text(text);
-        if (!box) {
-            std::cout << box_path_ << " is not a usable flight box: B records a new one.\n";
+        const auto box = lpd::recorded_box_from_text(text);
+        if (!box || !usable(*box)) {
+            std::cout << box_path_ << " is not a usable flight box: only the 80 cm fence applies. "
+                      << "B records a new one.\n";
             return;
         }
-        session_.set_box(*box);
-        std::cout << "Flight box from " << box_path_ << ": " << box_text() << "\n";
+        recorded_box_ = box;
+        std::cout << "Flight box from " << box_path_ << ": " << box_size(*box)
+                  << ". If the sensors were moved since, record it again (B).\n";
     }
 
-    // Its size, and the box being recorded while B is on.
-    std::string box_text() const {
-        const auto& box = box_recorder_ ? box_recorder_->box() : session_.box();
-        if (!box) return "nothing yet";
-        return std::format(
-            "{:.2f} m wide, {:.2f} m deep, {:.2f} m high (right {:+.2f}..{:+.2f}, "
-            "forward {:+.2f}..{:+.2f}, up {:+.2f}..{:+.2f})",
-            box->max.right_m - box->min.right_m, box->max.forward_m - box->min.forward_m,
-            box->max.up_m - box->min.up_m, box->min.right_m, box->max.right_m, box->min.forward_m,
-            box->max.forward_m, box->min.up_m, box->max.up_m);
+    // Whether every sensor in use has its edges.
+    bool usable(const lpd::RecordedBox& box) const {
+        return box.front_x && box.front_y && (box.side_x || !with_side_);
+    }
+
+    // How big it is. Without a calibration, only that there is something.
+    std::string box_size(const lpd::RecordedBox& box) const {
+        const auto& calibration = session_.calibration();
+        if (!calibration) return "recorded (no calibration yet, so no size in metres)";
+        const auto size = [](const std::optional<lpd::PixelRange>& range,
+                             const std::optional<lpd::AxisScale>& scale) {
+            if (!range || !scale) return std::string{"-"};
+            return std::format("{:.2f} m",
+                               std::abs((range->max_px - range->min_px) / scale->px_per_m));
+        };
+        return std::format("{} wide, {} deep, {} high", size(box.front_x, calibration->right),
+                           size(box.side_x, calibration->forward),
+                           size(box.front_y, calibration->up));
     }
 
     void save_calibration(const lpd::Calibration& calibration) const {
@@ -602,6 +622,8 @@ class Flight {
     std::string calibration_path_;
     std::string box_path_;
     std::optional<lpd::BoxRecorder> box_recorder_;  // while B records the flight box
+    std::optional<lpd::RecordedBox> recorded_box_;  // placed around home every round
+    bool with_side_ = false;
     bool in_control_ = false;
     lpd::HoldStage shown_stage_ = lpd::HoldStage::kHovering;
     Notice notice_;
@@ -1069,6 +1091,7 @@ int run_rift(const Options& options) {
         std::optional<lpd::PixelOffset> side_offset;
         if (front_marker) front_offset = front.home.offset_of(*front_marker);
         if (side_marker) side_offset = side.home.offset_of(*side_marker);
+        if (flight) flight->update_box(now_s, front_marker, side_marker, front.home, side.home);
         const lpd::HoldCommand command =
             flight ? flight->update(now_s, front_offset, side_offset) : lpd::HoldCommand{};
         const char* stage = flight && flight->in_control() ? stage_name(flight->stage()) : "remote";

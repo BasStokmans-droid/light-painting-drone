@@ -13,7 +13,6 @@ add_executable(lpd_core_tests
     test_show.cpp
     test_checks.cpp
     test_sim_drone.cpp
-    test_flight_box.cpp
     test_controller.cpp
     test_axis_hold.cpp
     test_circle_path.cpp
@@ -31,6 +30,6 @@ gtest_discover_tests(lpd_core_tests)
 add_executable(lpd_tracking_tests test_led_tracker.cpp test_home_point.cpp test_hold_session.cpp test_calibration.cpp
                                   test_dark_predictor.cpp test_camera_list.cpp
                                   test_position_fusion.cpp test_motion_detector.cpp
-                                  test_led_lock.cpp)
+                                  test_led_lock.cpp test_recorded_box.cpp)
 target_link_libraries(lpd_tracking_tests PRIVATE lpd_tracking lpd_warnings GTest::gtest_main)
 gtest_discover_tests(lpd_tracking_tests)
