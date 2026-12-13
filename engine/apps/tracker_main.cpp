@@ -437,11 +437,8 @@ class Flight {
         fly(now_s, *path, "path", front_home, side_home);
     }
 
-    // The light for this round if the path has colours, or nothing: leave it as it is.
-    std::optional<lpd::Rgbw> path_light() const {
-        if (!path_.has_light()) return std::nullopt;
-        return session_.path_light();
-    }
+    // The light for this round: the path's colour while it is flown, otherwise off.
+    lpd::Rgbw path_light() const { return in_control_ ? session_.path_light() : lpd::kLedOff; }
 
     // The points of the path being flown, or about to be, as both sensors see them, for the
     // screen. Empty without a flight space.
@@ -1297,7 +1294,9 @@ int run_rift(const Options& options) {
     // With a side sensor the nudges include forward. Without one ("none", which no serial number
     // contains), only right and up: enough for the upright circle.
     const bool with_side = options.rift_side != "none";
-    std::optional<lpd::UdpLedLink> light;  // --esp: for paths with colours
+    // --esp: off at the start, then only the path switches it on. While the remote steers, the
+    // tablet can set it too.
+    std::optional<lpd::UdpLedLink> light;
     std::optional<lpd::Rgbw> light_color;
     double light_again_s = 0.0;
     if (!options.esp.empty()) light.emplace(options.esp, kEspPort);
@@ -1343,9 +1342,10 @@ int run_rift(const Options& options) {
         if (flight) flight->place_in_space(front_marker, side_marker, front.home, side.home);
         const lpd::HoldCommand command =
             flight ? flight->update(now_s, front_offset, side_offset) : lpd::HoldCommand{};
-        if (const auto color = light && flight ? flight->path_light() : std::nullopt;
-            color && (color != light_color || now_s >= light_again_s)) {
-            light->send(*color);  // and repeated: UDP can lose one
+        const lpd::Rgbw color = flight ? flight->path_light() : lpd::kLedOff;
+        const bool again = flight && flight->in_control() && now_s >= light_again_s;
+        if (light && (color != light_color || again)) {
+            light->send(color);  // and repeated: UDP can lose one
             light_color = color;
             light_again_s = now_s + 0.2;
         }

@@ -669,3 +669,5 @@ E goes from top right to the left, down and to the right in one line, and only t
 - **Looking ahead** (steering on where the path will be in half a second) helped just as little and was removed.
 - **What does matter is the wind.** Without gusts the same word is 2.2 cm off. Letters of 32 cm show every wobble.
 - A dead zone of 1 cm around home instead of 3 cm keeps the hold within 0.5 cm in calm air, where it was 3 cm.
+- **The light is off unless the path asks for it.** It used to stay green, its connected colour, through the whole
+  calibration, and stayed on when the remote took over halfway a path. Both cost battery and would spoil a photo.
