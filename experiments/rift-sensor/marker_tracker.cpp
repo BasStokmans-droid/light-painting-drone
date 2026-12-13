@@ -189,16 +189,14 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
         Look found;
         const double near_radius = kNearRadius + 0.25 * speed * unseen_s;
         bool seen = look(frame, px, py, near_radius, found) && found.contrast >= kMinContrast;
-        // A confirmed marker gets a few more pictures: a faint one can be missing from one, and
-        // the nearest speck was then taken for it.
-        if (!seen && unseen_s > (state_.confirmed ? kSureWaitS : kBlinkDarkS + 0.02)) {
+        // A confirmed marker never jumps to another spot: a faint one can be missing from a few
+        // pictures, and the nearest speck was then taken for it. If it stays away it is lost, and
+        // the finder only takes what blinks.
+        if (!seen && !state_.confirmed && unseen_s > kBlinkDarkS + 0.02) {
             seen = look(frame, px, py, radius, found) && found.contrast >= kMinContrast;
             // Found again, but away from where it should be: it may be something else (a lamp
             // nearby). It has to prove it blinks again before it counts.
-            if (seen) {
-                confirmed_blinks_ = 0;
-                state_.confirmed = false;
-            }
+            if (seen) confirmed_blinks_ = 0;
         }
         debug_.look_contrast = seen ? found.contrast : 0.0;
         if (!seen && was_seen) {
@@ -223,9 +221,11 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
         if (seen) {
             const double since = time_s - last_seen_s_;
             if (since > 0.0 && since < kMaxDarkS) {
-                // Its speed: how far it moved since it was last seen, smoothed a little.
-                vx_ = 0.5 * vx_ + 0.5 * (found.x - seen_x_) / since;
-                vy_ = 0.5 * vy_ + 0.5 * (found.y - seen_y_) / since;
+                // Its speed, smoothed over time and not per picture: two pictures can arrive almost
+                // together, and then a pixel of noise looks like hundreds of pixels a second. On
+                // 2026-12-13 that put the marker outside the picture after a blink.
+                vx_ += (found.x - seen_x_ - vx_ * since) / (since + kSmoothS);
+                vy_ += (found.y - seen_y_ - vy_ * since) / (since + kSmoothS);
             }
             on_contrast_ =
                 on_contrast_ == 0.0 ? found.contrast : 0.9 * on_contrast_ + 0.1 * found.contrast;

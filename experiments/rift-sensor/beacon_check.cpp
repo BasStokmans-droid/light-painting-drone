@@ -267,16 +267,21 @@ bool faint_marker(unsigned seed, bool speck, bool reflection) {
     int pictures = 0;
     double longest_blind_s = 0.0;
     double last_right_s = 4.0;
+    double flown_s = 0.0;
+    double last_t = 0.0;
     for (int i = 0; i < static_cast<int>(kSeconds * 50.0); ++i) {
         const double t = i / 50.0;
-        const double late_s = 0.010 * chance(random);
+        // Now and then a picture waits, and arrives together with the next one.
+        const double late_s = chance(random) < 0.2 ? 0.0195 : 0.010 * chance(random);
         const double flicker = chance(random);
-        if (chance(random) < 0.26) continue;            // never arrived
-        const double flown_s = std::max(0.0, t - 4.0);  // found while still on the floor
-        const double mx = 620.0 + 40.0 * std::sin(0.9 * flown_s) + 6.0 * std::sin(5.0 * flown_s);
+        if (chance(random) < 0.26) continue;  // never arrived
+        // Found while still on the floor. Lost: the drone waits in place.
+        if (t > 4.0 && tracker.state().confirmed) flown_s += t - last_t;
+        last_t = t;
+        const double mx = 620.0 + 80.0 * std::sin(0.9 * flown_s) + 6.0 * std::sin(5.0 * flown_s);
         const double my = 490.0 + 15.0 * std::sin(0.6 * flown_s);
         for (auto& p : frame) p = static_cast<unsigned char>(5 + noise.next(2));
-        if (speck) add_disc(frame, 690.0, 500.0, 3.0, 14);
+        if (speck) add_disc(frame, 740.0, 500.0, 3.0, 14);
         if (std::fmod(t + 10.0, 0.25) >= 0.05) {
             // Now and then hardly visible for one picture.
             const int brightness = flicker < 0.06 ? 7 : 14 + static_cast<int>(10.0 * flicker);

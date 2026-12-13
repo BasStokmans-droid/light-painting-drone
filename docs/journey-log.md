@@ -765,3 +765,14 @@ forward, so the drone has to turn. With N instead of C the two sensors swap role
 space and path. The side sensor was taken to be on the drone's left in two places; now the sign of the calibration says
 on which side it is. In simulation 39 of 40 calibrations worked, as many as the normal way, but paths came out 15 to
 25% too big; the cause is not found yet. Not flown yet.
+
+**First flights with the nose to the side sensor, and the real cause of the lost markers.** The drone held home for
+about 35 s within a few centimetres, but three calibrations failed: as soon as the drone moved, a sensor lost the
+marker or followed something else, and the code steered on that. The log showed where the program expected the marker
+during a blink: up to 1686 px away, while the marker really moved a few. Its speed was worked out per picture, and when
+two pictures arrive almost together, one pixel of noise looks like hundreds of pixels a second. The fix from earlier
+this evening treated a symptom of this.
+
+- The speed is now smoothed over time instead of per picture, and a confirmed marker never jumps to another spot.
+- The made-up pictures now also arrive in pairs now and then. Before: without the marker 10 to 96% of the time. Now 0%
+  in all six runs, never on a wrong spot. Not flown yet.

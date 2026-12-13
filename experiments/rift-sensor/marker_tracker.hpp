@@ -15,8 +15,8 @@
 // real blinks at the right moments; a spot that stays bright through three expected blinks is a
 // lamp: it is dropped and the finder skips that place for a while. A confirmed marker may miss
 // twelve (3 s): a blink can be missed for other reasons, like a lost picture or other infrared
-// light right next to it. If it is found again away from where it should be, it is no longer
-// confirmed and has to prove itself again, so a lamp it slid onto gets no such grace.
+// light right next to it. It never jumps to a spot away from where it should be: it is lost then,
+// and the finder has to find something that blinks.
 
 #include <vector>
 
@@ -48,8 +48,8 @@ class MarkerTracker {
     static constexpr double kSearchRadius = 30.0;    // and if it isn't there, this far
     static constexpr double kMaxRadius = 150.0;      // the circle never grows beyond this
     static constexpr double kSurpriseSpeed = 150.0;  // px/s a drone may speed up by while unseen
-    static constexpr double kSureWaitS = 0.15;       // a confirmed marker: unseen this long first
     static constexpr double kStayNearS = 3.0;        // lost: this long only look near that place
+    static constexpr double kSmoothS = 0.05;         // its speed is smoothed over about this long
     static constexpr double kMaxDarkS = 0.25;        // not seen for longer than this: lost
     static constexpr double kMaxNoBlinkS = 0.75;     // not a single dark moment this long: a lamp
     static constexpr int kMaxMissedBlinks = 3;       // bright through this many blinks: a lamp
