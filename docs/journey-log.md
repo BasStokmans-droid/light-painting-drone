@@ -811,3 +811,12 @@ through each other, and a knot in all colours. They are mostly round lines, beca
 - By calculation all three fit the marked space. None has been flown yet.
 - Added a butterfly: four wings in one line that crosses the body, so there is no sharp corner. Seen straight on it
   looked flat in the preview, so it hangs turned 30 degrees with its wings raised 45. Not flown yet either.
+
+**14 December, after midnight: the word with rays flew completely too, but too small.** 145 seconds, "path done", and
+the word came out only about 82 cm wide, with the letters close together. The rays around it took up width, and a new
+calibration, made while the drone was drifting, measured the marked space as smaller than the one before.
+
+- The rays now stand above and below the word over its whole width, and the dot of the i is as high as the letters.
+  In the same space that gives about 97 cm, with 11 cm between the letters instead of 7. More needs a larger marked
+  space.
+- Added a flat fox's head in orange and white, which fills the space better than a long word. Neither has flown yet.

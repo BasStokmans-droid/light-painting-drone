@@ -38,6 +38,12 @@ class Pen {
     lpd::Show path_;
 };
 
+// Goes to the start of a line in the dark and lets the drone come to rest there.
+inline void start_line(Pen& pen, const lpd::Vec3& at) {
+    pen.go(at, kTravel_mps, lpd::kLedOff);
+    pen.wait(kSettle_s, lpd::kLedOff);
+}
+
 // The lines of a path file. Places are from home: the first point.
 inline void print_path(const lpd::Show& path) {
     const lpd::Vec3 home = path.waypoints.front().position_m;

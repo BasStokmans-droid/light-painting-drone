@@ -6,10 +6,12 @@
 //   lpd_shape_path rings > paths/rings.txt   three rings through each other, like a globe
 //   lpd_shape_path knot  > paths/knot.txt    one line knotted through itself, in all colours
 //   lpd_shape_path butterfly > paths/butterfly.txt   four wings in a V, left and right the same
+//   lpd_shape_path fox > paths/fox.txt      a flat fox's head, orange and white
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <iostream>
 #include <numbers>
 #include <string_view>
@@ -27,12 +29,6 @@ lpd::Rgbw rainbow(double place) {
         return static_cast<std::uint8_t>(255.0 * std::clamp(2.0 - away, 0.0, 1.0));
     };
     return {.r = part(0.0), .g = part(1.0 / 3.0), .b = part(2.0 / 3.0)};
-}
-
-// Goes to the start of a line in the dark and lets the drone come to rest there.
-void start_line(Pen& pen, const lpd::Vec3& at) {
-    pen.go(at, kTravel_mps, lpd::kLedOff);
-    pen.wait(kSettle_s, lpd::kLedOff);
 }
 
 // From the bottom up: a spiral that gets narrower, then a star on top.
@@ -184,6 +180,38 @@ void butterfly(Pen& pen) {
     wing(kBack, -1.0, false, 0.33, 0.33);
 }
 
+// Flat, facing the viewer: the outline, the edge of the white cheeks, the nose and two eyes.
+void fox(Pen& pen) {
+    constexpr double kWidth_m = 1.1;
+    constexpr double kHeight_m = 1.0;
+    constexpr double kCorner_s = 0.5;
+    constexpr lpd::Rgbw kOrange{.r = 255, .g = 80};
+    constexpr lpd::Rgbw kWhite{.w = 255};
+    // To the viewer's right, and up. The viewer's right is the drone's left.
+    const auto at = [](double right, double up) {
+        return lpd::Vec3{-right * kWidth_m, 0.0, up * kHeight_m};
+    };
+    const auto line = [&](std::initializer_list<lpd::Vec3> points, lpd::Rgbw color) {
+        for (const lpd::Vec3& point : points) {
+            pen.go(point, kDraw_mps, color);
+            pen.wait(kCorner_s, color);
+        }
+    };
+    const lpd::Vec3 left_cheek = at(-0.5, -0.02);
+    const lpd::Vec3 right_cheek = at(0.5, -0.02);
+    start_line(pen, left_cheek);
+    line({at(-0.44, 0.5), at(-0.17, 0.24), at(0.17, 0.24), at(0.44, 0.5), right_cheek,
+          at(0.0, -0.5), left_cheek},
+         kOrange);
+    line({at(-0.17, -0.1), at(0.0, -0.4)}, kWhite);
+    pen.wait(1.0, kWhite);  // the nose: standing still makes a bright dot
+    line({at(0.17, -0.1), right_cheek}, kWhite);
+    start_line(pen, at(0.28, 0.12));
+    pen.go(at(0.13, 0.05), kDraw_mps, kWhite);
+    start_line(pen, at(-0.13, 0.05));
+    pen.go(at(-0.28, 0.12), kDraw_mps, kWhite);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -197,8 +225,10 @@ int main(int argc, char** argv) {
         knot(pen);
     else if (shape == "butterfly")
         butterfly(pen);
+    else if (shape == "fox")
+        fox(pen);
     if (pen.path().waypoints.empty()) {
-        std::cerr << "Usage: lpd_shape_path tree, rings, knot or butterfly.\n";
+        std::cerr << "Usage: lpd_shape_path tree, rings, knot, butterfly or fox.\n";
         return 1;
     }
     std::cout << "# " << shape << ", made with lpd_shape_path.\n";
