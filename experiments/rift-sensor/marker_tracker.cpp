@@ -129,7 +129,11 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
         std::erase_if(avoid_, [&](const Avoid& a) { return a.until_s < time_s; });
         std::vector<BeaconFinder::Point> skip;
         for (const Avoid& a : avoid_) skip.push_back({a.x, a.y});
-        const BeaconSpot spot = finder_.find(skip);
+        // Just lost: only near where it was, as far as a drone gets. Its reflection in the floor
+        // blinks just the same and can be brighter (2026-12-13).
+        const double lost_s = time_s - sure_s_;
+        const BeaconSpot spot = finder_.find(skip, lost_s < kStayNearS ? &sure_ : nullptr,
+                                             2.0 * kSearchRadius + kMaxRadius * lost_s);
         if (!spot.found) return;
         start_following(spot.x, spot.y, time_s);
     }
@@ -185,7 +189,9 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
         Look found;
         const double near_radius = kNearRadius + 0.25 * speed * unseen_s;
         bool seen = look(frame, px, py, near_radius, found) && found.contrast >= kMinContrast;
-        if (!seen && unseen_s > kBlinkDarkS + 0.02) {
+        // A confirmed marker gets a few more pictures: a faint one can be missing from one, and
+        // the nearest speck was then taken for it.
+        if (!seen && unseen_s > (state_.confirmed ? kSureWaitS : kBlinkDarkS + 0.02)) {
             seen = look(frame, px, py, radius, found) && found.contrast >= kMinContrast;
             // Found again, but away from where it should be: it may be something else (a lamp
             // nearby). It has to prove it blinks again before it counts.
@@ -236,6 +242,10 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
         }
     }
     if (confirmed_blinks_ >= kBlinksToConfirm) state_.confirmed = true;
+    if (state_.confirmed && state_.status == MarkerStatus::seen) {
+        sure_ = {seen_x_, seen_y_};
+        sure_s_ = time_s;
+    }
 
     // Lost: not seen for too long. Rejected: never dark at all, or bright through several blinks.
     // A confirmed marker gets more blinks: it has shown it is the marker, and a blink can be

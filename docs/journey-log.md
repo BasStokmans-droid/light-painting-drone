@@ -746,3 +746,16 @@ sensor meant starting all over. The log now also keeps how far the path was and 
 - The white walls came out far too bright in the picture. Dimming is no option, so the plan is to film, and take the
   empty room out of the video afterwards. Tried on a made-up video only.
 - 181 automated tests pass. The new light timing, the wider letters and R have not been flown yet.
+
+**Why the front sensor lost the marker so often.** In the fourth flight it lost it 23 times, 42 s in all, while the
+side sensor mostly still saw it. 21 of the 23 started right after one of the marker's own blinks. The marker is faint
+(20 of 255 grey levels); when one picture missed it, the program took the nearest other speck within reach, found that
+it did not blink, and started over. Twice it then took a blinking reflection near the floor for the drone, and the
+tracker gave the drone back to the remote.
+
+- Now it waits a few more pictures, looks only as far as a drone can get, and after a loss first searches near the
+  last place.
+- On made-up pictures with lost frames, a speck and a reflection: blind 41 to 94% of the time before, 0 to 9% now, 2 s
+  at most, never on a wrong spot. Not flown yet.
+- A quarter of the front sensor's pictures never arrive (side: 8%). That is not what caused the losses: they came as
+  often in seconds with few missing pictures.

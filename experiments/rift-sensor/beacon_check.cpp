@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <format>
+#include <random>
 #include <vector>
 
 #include "beacon_finder.hpp"
@@ -250,6 +251,62 @@ bool missed_blinks(int missed_in_a_row, bool keep) {
     return ok;
 }
 
+// As the front sensor saw the flight of 2026-12-13: 50 pictures a second of which a quarter never
+// arrives and the rest up to 10 ms late, a marker of only 20 grey levels that flickers and floats
+// about slowly, a steady speck near it, and its own reflection in something low. For 40 s
+// it must hardly lose the marker, and never take the speck or the reflection for it.
+bool faint_marker(unsigned seed, bool speck, bool reflection) {
+    constexpr double kSeconds = 40.0;
+    std::mt19937 random(seed);
+    std::uniform_real_distribution<double> chance(0.0, 1.0);
+    rift::MarkerTracker tracker;
+    Noise noise;
+    std::vector<unsigned char> frame(rift::kFrameSize);
+    int blind = 0;
+    int wrong = 0;
+    int pictures = 0;
+    double longest_blind_s = 0.0;
+    double last_right_s = 4.0;
+    for (int i = 0; i < static_cast<int>(kSeconds * 50.0); ++i) {
+        const double t = i / 50.0;
+        const double late_s = 0.010 * chance(random);
+        const double flicker = chance(random);
+        if (chance(random) < 0.26) continue;            // never arrived
+        const double flown_s = std::max(0.0, t - 4.0);  // found while still on the floor
+        const double mx = 620.0 + 40.0 * std::sin(0.9 * flown_s) + 6.0 * std::sin(5.0 * flown_s);
+        const double my = 490.0 + 15.0 * std::sin(0.6 * flown_s);
+        for (auto& p : frame) p = static_cast<unsigned char>(5 + noise.next(2));
+        if (speck) add_disc(frame, 690.0, 500.0, 3.0, 14);
+        if (std::fmod(t + 10.0, 0.25) >= 0.05) {
+            // Now and then hardly visible for one picture.
+            const int brightness = flicker < 0.06 ? 7 : 14 + static_cast<int>(10.0 * flicker);
+            add_disc(frame, mx, my, 5.0, brightness);
+            if (reflection && t > 4.0) add_disc(frame, mx - 130.0, my + 335.0, 7.0, 16);
+        }
+        tracker.add_frame(frame, t + late_s);
+        if (t < 4.0) continue;
+        ++pictures;
+        const rift::MarkerState& s = tracker.state();
+        const bool right = std::hypot(s.x - mx, s.y - my) < 20.0;
+        if (s.confirmed && right) {
+            last_right_s = t;
+        } else {
+            ++blind;
+            if (s.confirmed) ++wrong;
+            longest_blind_s = std::max(longest_blind_s, t - last_right_s);
+        }
+    }
+    const bool ok = blind <= pictures / 10 && wrong == 0 && longest_blind_s < 2.5;
+    std::printf(
+        "%-46s %s: without it %.1f%% of the time, %.1f s at most, %d pictures on a wrong "
+        "spot, lost %d times\n",
+        std::format("flight {}{}{}", seed, speck ? ", speck" : "", reflection ? ", reflection" : "")
+            .c_str(),
+        ok ? "OK  " : "FAIL", 100.0 * blind / pictures, longest_blind_s, wrong,
+        tracker.state().losses);
+    return ok;
+}
+
 }  // namespace
 
 int main(int argc, char**) {
@@ -283,5 +340,11 @@ int main(int argc, char**) {
     for (int missed : {2, 4, 8}) all = missed_blinks(missed, true) && all;
     std::printf("\nStill dropping a confirmed marker that stops blinking for good:\n");
     all = missed_blinks(1000, false) && all;
+    std::printf("\nA faint marker, with lost pictures, a speck and a reflection:\n");
+    for (const unsigned seed : {1u, 2u}) {
+        all = faint_marker(seed, false, false) && all;
+        all = faint_marker(seed, true, false) && all;
+        all = faint_marker(seed, true, true) && all;
+    }
     return all ? 0 : 1;
 }

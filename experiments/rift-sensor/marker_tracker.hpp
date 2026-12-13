@@ -47,7 +47,9 @@ class MarkerTracker {
     static constexpr double kNearRadius = 15.0;      // pixels around the predicted spot: first look
     static constexpr double kSearchRadius = 30.0;    // and if it isn't there, this far
     static constexpr double kMaxRadius = 150.0;      // the circle never grows beyond this
-    static constexpr double kSurpriseSpeed = 600.0;  // px/s it may have sped up by while unseen
+    static constexpr double kSurpriseSpeed = 150.0;  // px/s a drone may speed up by while unseen
+    static constexpr double kSureWaitS = 0.15;       // a confirmed marker: unseen this long first
+    static constexpr double kStayNearS = 3.0;        // lost: this long only look near that place
     static constexpr double kMaxDarkS = 0.25;        // not seen for longer than this: lost
     static constexpr double kMaxNoBlinkS = 0.75;     // not a single dark moment this long: a lamp
     static constexpr int kMaxMissedBlinks = 3;       // bright through this many blinks: a lamp
@@ -101,6 +103,8 @@ class MarkerTracker {
     double last_seen_s_ = 0.0;
     double seen_x_ = 0.0;  // where it was last seen
     double seen_y_ = 0.0;
+    BeaconFinder::Point sure_;  // where it was last seen while confirmed, and when
+    double sure_s_ = -kStayNearS;
     double vx_ = 0.0;  // how fast it moves, in pixels per second
     double vy_ = 0.0;
     double on_contrast_ = 0.0;  // its usual contrast while on
