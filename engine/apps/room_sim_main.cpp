@@ -101,6 +101,7 @@ int main(int argc, char** argv) {
               << kTrackerPort << " --bridge 127.0.0.1 --on-site\n";
 
     bool code_steers = false;
+    bool front_blocked = false;  // someone stands in front of the front sensor
     lpd::HoldCommand speed;
     double speed_at_s = 0.0;
     lpd::Vec3 pilot_goal_m = room.start_m;
@@ -119,6 +120,8 @@ int main(int argc, char** argv) {
             } else if (name == "v") {
                 words >> speed.right_mps >> speed.forward_mps >> speed.up_mps;
                 speed_at_s = sim.time_s();
+            } else if (name == "block") {
+                words >> front_blocked;
             } else if (name == "go") {
                 words >> pilot_goal_m.x >> pilot_goal_m.y >> pilot_goal_m.z;
             }
@@ -136,8 +139,10 @@ int main(int argc, char** argv) {
         else if (sim.time_s() - speed_at_s < kSilence_s)
             command = speed;
         sim.step(command);
-        tracker.send(sighting("WMTD305C4000QQ", sim.front(), home.front));
+        tracker.send(
+            sighting("WMTD305C4000QQ", front_blocked ? std::nullopt : sim.front(), home.front));
         tracker.send(sighting("WMTD305C4000EE", sim.side(), home.side));
+        if (round % 10 == 0) bridge.answer(std::format(R"({{"virtual_stick":{}}})", code_steers));
         if (round % 2 == 0)
             viewer.send(std::format(
                 R"({{"time_s":{:.2f},"drone":{},"light":[{},{},{},{}],"code_steers":{},"corners":[{}]}})",

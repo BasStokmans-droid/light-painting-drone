@@ -30,6 +30,7 @@ constexpr NativeSocket kInvalidSocket = -1;
 struct UdpReceiver::Impl {
     bool winsock_started = false;
     NativeSocket socket = kInvalidSocket;
+    sockaddr_in last_sender{};
 
     ~Impl() {
 #ifdef _WIN32
@@ -75,13 +76,19 @@ UdpReceiver::~UdpReceiver() = default;
 
 std::optional<std::string> UdpReceiver::receive() {
     std::array<char, 512> buffer{};
-#ifdef _WIN32
-    const int length = recv(impl_->socket, buffer.data(), static_cast<int>(buffer.size()), 0);
-#else
-    const auto length = recv(impl_->socket, buffer.data(), buffer.size(), 0);
-#endif
+    sockaddr_in sender{};
+    socklen_t sender_size = sizeof(sender);
+    const auto length = recvfrom(impl_->socket, buffer.data(), static_cast<int>(buffer.size()), 0,
+                                 reinterpret_cast<sockaddr*>(&sender), &sender_size);
     if (length <= 0) return std::nullopt;  // nothing waiting (or an error: also nothing)
+    impl_->last_sender = sender;
     return std::string(buffer.data(), static_cast<std::size_t>(length));
+}
+
+void UdpReceiver::answer(const std::string& message) {
+    if (impl_->last_sender.sin_port == 0) return;  // nobody sent anything yet
+    sendto(impl_->socket, message.data(), static_cast<int>(message.size()), 0,
+           reinterpret_cast<const sockaddr*>(&impl_->last_sender), sizeof(impl_->last_sender));
 }
 
 }  // namespace lpd

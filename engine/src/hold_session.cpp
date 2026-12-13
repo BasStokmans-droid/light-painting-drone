@@ -223,7 +223,7 @@ HoldSession::Trusted HoldSession::see(const std::optional<PixelOffset>& front,
                                       const std::optional<PixelOffset>& side) {
     front_trust_ = front ? SensorTrust::kTrusted : SensorTrust::kLost;
     side_trust_ = side ? SensorTrust::kTrusted : SensorTrust::kLost;
-    return {front, side};
+    return {front, side, std::nullopt};
 }
 
 void HoldSession::refuse(std::optional<PixelOffset>& offset, SensorTrust& verdict, SensorTrust why,
@@ -319,14 +319,19 @@ Vec3 HoldSession::place(const Trusted& seen, const Vec3& was_m) const {
             at.y = (seen.side->x_px * side_farther(calibration, params_.focal_px, was.x) -
                     leaks.right_in_forward * was.x - leaks.up_in_forward * was.z) /
                    calibration.forward->px_per_m;
+        if (!seen.front && seen.side && calibration.side_up)
+            at.z = seen.side->y_px * side_farther(calibration, params_.focal_px, was.x) /
+                   calibration.side_up->px_per_m;
     }
     return at;
 }
 
 HoldSession::Trusted HoldSession::straighten(Trusted seen) {
     const Calibration& calibration = *calibration_;
+    if (seen.front) seen.up_m = seen.front->y_px / calibration.up.px_per_m;
     if (!calibration.forward) return seen;
     const Vec3 at = last_place_m_ = place(seen, last_place_m_);
+    if (seen.front || (seen.side && calibration.side_up)) seen.up_m = at.z;
     if (seen.front) {
         seen.front->x_px = at.x * calibration.right.px_per_m;
         seen.front->y_px = at.z * calibration.up.px_per_m;
@@ -341,10 +346,8 @@ void HoldSession::learn_drift(double now_s, const Trusted& seen, const Vec3& tar
     learned_s_ = now_s;
     const Calibration& calibration = *calibration_;
     Vec3 off_m;
-    if (seen.front) {
-        off_m.x = target_m.x - seen.front->x_px / calibration.right.px_per_m;
-        off_m.z = target_m.z - seen.front->y_px / calibration.up.px_per_m;
-    }
+    if (seen.front) off_m.x = target_m.x - seen.front->x_px / calibration.right.px_per_m;
+    if (seen.up_m) off_m.z = target_m.z - *seen.up_m;
     if (seen.side && calibration.forward)
         off_m.y = target_m.y - seen.side->x_px / calibration.forward->px_per_m;
     if (length(off_m) > params_.learn_within_m) return;
@@ -375,10 +378,11 @@ HoldCommand HoldSession::hold(double now_s, const Trusted& seen) {
     // get zero, hover rather than steer on wrong information.
     const Calibration& calibration = *calibration_;
     HoldCommand command;
-    if (seen.front) {
+    if (seen.front)
         command.right_mps = hold_speed(params_.hold, calibration.right, seen.front->x_px);
-        command.up_mps = hold_speed(params_.hold, calibration.up, seen.front->y_px);
-    }
+    if (seen.up_m)
+        command.up_mps =
+            hold_speed(params_.hold, calibration.up, *seen.up_m * calibration.up.px_per_m);
     if (calibration.forward && seen.side)
         command.forward_mps = hold_speed(params_.hold, *calibration.forward, seen.side->x_px);
     return command;
@@ -386,10 +390,8 @@ HoldCommand HoldSession::hold(double now_s, const Trusted& seen) {
 
 double HoldSession::path_pace(const ShowSample& point, const Trusted& seen) const {
     Vec3 off_m;
-    if (seen.front) {
-        off_m.x = seen.front->x_px / calibration_->right.px_per_m - point.position_m.x;
-        off_m.z = seen.front->y_px / calibration_->up.px_per_m - point.position_m.z;
-    }
+    if (seen.front) off_m.x = seen.front->x_px / calibration_->right.px_per_m - point.position_m.x;
+    if (seen.up_m) off_m.z = *seen.up_m - point.position_m.z;
     if (seen.side && calibration_->forward)
         off_m.y = seen.side->x_px / calibration_->forward->px_per_m - point.position_m.y;
     const double late =
@@ -443,9 +445,10 @@ HoldCommand HoldSession::follow(double now_s, const Trusted& seen) {
     command.right_mps = seen.front ? track_speed(params_.hold, calibration.right, seen.front->x_px,
                                                  point.position_m.x, speed_mps.x)
                                    : speed_mps.x;
-    command.up_mps = seen.front ? track_speed(params_.hold, calibration.up, seen.front->y_px,
-                                              point.position_m.z, speed_mps.z)
-                                : speed_mps.z;
+    command.up_mps =
+        seen.up_m ? track_speed(params_.hold, calibration.up, *seen.up_m * calibration.up.px_per_m,
+                                point.position_m.z, speed_mps.z)
+                  : speed_mps.z;
     if (calibration.forward)
         command.forward_mps = seen.side
                                   ? track_speed(params_.hold, *calibration.forward, seen.side->x_px,

@@ -166,6 +166,7 @@ class HoldSession {
     struct Trusted {
         std::optional<PixelOffset> front;
         std::optional<PixelOffset> side;
+        std::optional<double> up_m;  // the height: from the front sensor, without it from the side
     };
     // Takes out what the other directions leak into each picture, so every offset shows only its
     // own direction.

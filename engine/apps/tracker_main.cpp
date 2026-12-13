@@ -76,6 +76,7 @@
 #include "lpd/bridge_link.hpp"
 #include "lpd/camera_list.hpp"
 #include "lpd/color.hpp"
+#include "lpd/control_watch.hpp"
 #include "lpd/dark_predictor.hpp"
 #include "lpd/flight_space.hpp"
 #include "lpd/hold_session.hpp"
@@ -385,6 +386,7 @@ class Flight {
             return tell(now_s, "not taking control: " + problem, false);
         session_.take_control();
         if (bridge_) bridge_->virtual_stick(true);
+        watch_.start(now_s);
         in_control_ = true;
         shown_stage_ = session_.stage();
         if (session_.stage() == lpd::HoldStage::kHolding)
@@ -612,6 +614,16 @@ class Flight {
                             const std::optional<lpd::PixelOffset>& side) {
         if (!in_control_) return {};
         const lpd::HoldCommand command = session_.update(now_s, front, side);
+        const std::string stop =
+            watch_.check(now_s, bridge_ ? bridge_->code_steers() : std::optional(true),
+                         session_.front_trust() == lpd::SensorTrust::kTrusted,
+                         !with_side_ || session_.side_trust() == lpd::SensorTrust::kTrusted);
+        if (!stop.empty()) {
+            hand_back();
+            tell(now_s, "THE REMOTE STEERS: " + stop, false);
+            std::cout << '\a';
+            return {};
+        }
         if (bridge_) bridge_->send_speed(command.right_mps, command.forward_mps, command.up_mps);
         if (session_.stage() != shown_stage_) report_new_stage(now_s);
         if (waiting_since_s_) start_when_there(now_s);
@@ -798,6 +810,7 @@ class Flight {
     }
 
     std::optional<lpd::BridgeLink> bridge_;  // empty in a dry run
+    lpd::ControlWatch watch_;
     lpd::HoldSession session_;
     std::string calibration_path_;
     bool calibrated_ = false;  // in this flight, not from the file

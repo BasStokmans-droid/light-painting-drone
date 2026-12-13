@@ -291,10 +291,12 @@ TEST(HoldSession, ABriefLossFliesTheCirclesOwnSpeed) {
     auto session = holding();
     start_at_home(session, 10.0, lpd::CirclePlane::kVertical);
     // 3 s in, the front sensor loses the marker for half a second: still circling, at the
-    // point's own speed.
+    // point's own speed. The side sensor sees the drone at the height it should have.
     session.update(13.0, lpd::PixelOffset{}, lpd::PixelOffset{});
-    const auto command = session.update(13.5, std::nullopt, lpd::PixelOffset{});
     const auto point = lpd::circle_point({}, 3.5);
+    const double side_up_px_per_m = test::FakeSensorDrone{}.true_calibration().side_up->px_per_m;
+    const auto command = session.update(13.5, std::nullopt,
+                                        lpd::PixelOffset{0.0, point.second_m * side_up_px_per_m});
     EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);
     EXPECT_NEAR(command.right_mps, point.first_mps, 0.002);
     EXPECT_NEAR(command.up_mps, point.second_mps, 0.002);

@@ -371,3 +371,24 @@ TEST(FlightSpace, ADriftingDroneStillCalibratesAndHoldsHome) {
     EXPECT_LT(off_m, 0.015);
     EXPECT_TRUE(calibrated);
 }
+
+TEST(FlightSpace, WithTheFrontSensorBlindTheSideSensorKeepsTheHeight) {
+    // As on 2026-12-13: the front sensor lost the marker for good while holding home, and the
+    // drone rose 29 cm while the side sensor watched.
+    lpd::RiftSimParams room = lpd::room_of_13_dec().sensors();
+    room.start_m = {};
+    room.drone.gust_mps = {};
+    room.drone.drift_mps = {0.0, 0.0, 0.04};
+    room.noise_px = 0.0;
+    room.front_losses_per_s = room.side_losses_per_s = 0.0;
+    lpd::RiftSim sim(room);
+    lpd::HoldSession session({.with_side = true});
+    session.set_calibration(kRealCalibration);
+    session.take_control();
+    const auto home_side = *sim.side();
+    while (sim.time_s() < 20.0)
+        sim.step(session.update(sim.time_s(), std::nullopt,
+                                lpd::PixelOffset{sim.side()->x_px - home_side.x_px,
+                                                 sim.side()->y_px - home_side.y_px}));
+    EXPECT_LT(std::abs(sim.position_m().z), 0.06);
+}

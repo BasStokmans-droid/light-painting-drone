@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 
 #include "lpd/udp_sender.hpp"
@@ -22,6 +23,15 @@ class BridgeLink {
     // Speeds in m/s, from the drone's point of view. Turning stays zero.
     void send_speed(double right_mps, double forward_mps, double up_mps) {
         sender_.send(std::format("v {:.3f} {:.3f} {:.3f} 0", right_mps, forward_mps, up_mps));
+    }
+
+    // Whether the code steers, from the tablet's newest report (it sends 5 a second to whoever
+    // talked to it last). Nothing: no report since the previous call.
+    std::optional<bool> code_steers() {
+        std::optional<bool> steers;
+        while (const auto report = sender_.receive())
+            steers = report->find("\"virtual_stick\":true") != std::string::npos;
+        return steers;
     }
 
   private:
