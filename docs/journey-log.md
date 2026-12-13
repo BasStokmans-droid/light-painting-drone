@@ -783,3 +783,14 @@ sensor, is not known. Searching near the last place first, added earlier this ev
 gone. The marker is always above the light it throws down: of several spots that blink, the highest one now counts, and
 while following, the program keeps checking twice a second. Tested on made-up pictures only, with a patch larger and
 brighter than the marker.
+
+**A light that stays on, right behind home.** On the next flight the circles no longer ran away, and the sensor the nose
+points at kept the marker from takeoff on. The other sensor rejected the real marker as a lamp, seven times, always at
+the same place in its picture, and then skipped that place for 5 seconds. Another calibration failed on it. An earlier
+picture of that sensor shows a faint spot that stays on about 12 px from there. With such a spot next to it, the place
+never goes dark, so the blinks were not seen.
+
+- The program now keeps the darkest value of every pixel over the last seconds and takes it away. The marker blinks, so
+  only lights that stay on disappear.
+- On made-up pictures with a steady light next to the marker: without the marker 100% of the time before, 0% now. Not
+  flown yet.

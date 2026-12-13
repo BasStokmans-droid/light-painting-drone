@@ -13,9 +13,11 @@ bool MarkerTracker::look(const std::vector<unsigned char>& frame, double cx, dou
     const int top = std::max(0, static_cast<int>(cy - radius));
     const int bottom = std::min(kHeight - 1, static_cast<int>(cy + radius));
     if (left > right || top > bottom) return false;
+    // Without the lights that stay on: they can not be the marker, and one right next to it would
+    // hide its blinks.
     const auto pixel = [&](int x, int y) {
-        return static_cast<int>(
-            frame[static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)]);
+        const auto i = static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x);
+        return std::max(0, static_cast<int>(frame[i]) - std::min(steady_[i], darkest_[i]));
     };
 
     // The surroundings: the middle value (median) of the circle's pixels. A few bright pixels of
@@ -130,6 +132,16 @@ BeaconSpot MarkerTracker::find(double time_s) {
 void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double time_s) {
     finder_.add_frame(frame, time_s);
     debug_ = Debug{};
+
+    // The darkest every pixel has been in the last 3 to 6 seconds. The marker goes dark 4 times a
+    // second, so what is left is the light that stays on.
+    if (time_s - steady_start_s_ > kSteadyS) {
+        steady_ = darkest_;
+        darkest_ = frame;
+        steady_start_s_ = time_s;
+    }
+    std::ranges::transform(darkest_, frame, darkest_.begin(),
+                           [](unsigned char a, unsigned char b) { return std::min(a, b); });
 
     // 1. Find: while not following anything, let the finder search ten times a second.
     if (state_.status == MarkerStatus::searching) {

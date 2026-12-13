@@ -48,9 +48,10 @@ class MarkerTracker {
     static constexpr double kSearchRadius = 30.0;    // and if it isn't there, this far
     static constexpr double kMaxRadius = 150.0;      // the circle never grows beyond this
     static constexpr double kSurpriseSpeed = 150.0;  // px/s a drone may speed up by while unseen
-    static constexpr double kRecheckS = 0.5;      // how often to look for a blinking spot above it
-    static constexpr double kAboveFloor = 60.0;   // pixels above it to be the real marker
-    static constexpr double kSmoothS = 0.05;      // its speed is smoothed over about this long
+    static constexpr double kRecheckS = 0.5;     // how often to look for a blinking spot above it
+    static constexpr double kAboveFloor = 60.0;  // pixels above it to be the real marker
+    static constexpr double kSmoothS = 0.05;     // its speed is smoothed over about this long
+    static constexpr double kSteadyS = 3.0;  // lit this long without a dark moment: not the marker
     static constexpr double kMaxDarkS = 0.25;     // not seen for longer than this: lost
     static constexpr double kMaxNoBlinkS = 0.75;  // not a single dark moment this long: a lamp
     static constexpr int kMaxMissedBlinks = 3;    // bright through this many blinks: a lamp
@@ -97,6 +98,10 @@ class MarkerTracker {
     };
 
     BeaconFinder finder_;
+    // The darkest every pixel has been: in the stretch before this one, and since steady_start_s_.
+    std::vector<unsigned char> steady_ = std::vector<unsigned char>(kFrameSize, 255);
+    std::vector<unsigned char> darkest_ = std::vector<unsigned char>(kFrameSize, 255);
+    double steady_start_s_ = 0.0;
     MarkerState state_;
     Debug debug_;
     std::vector<Avoid> avoid_;  // places of rejected lamps, skipped by the finder for a while

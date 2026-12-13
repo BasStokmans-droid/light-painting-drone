@@ -340,6 +340,38 @@ bool picked_up() {
     return ok;
 }
 
+// Hovering for 20 s with a light that stays on right next to it, then flying away from it.
+bool next_to_a_steady_light() {
+    std::mt19937 random(3);
+    std::uniform_real_distribution<double> chance(0.0, 1.0);
+    rift::MarkerTracker tracker;
+    Noise noise;
+    std::vector<unsigned char> frame(rift::kFrameSize);
+    int blind = 0;
+    int pictures = 0;
+    double off = 0.0;
+    for (int i = 0; i < 25 * 50; ++i) {
+        const double t = i / 50.0;
+        if (chance(random) < 0.2) continue;  // never arrived
+        const double mx = 587.0 + 6.0 * std::sin(0.8 * t) + 80.0 * std::max(0.0, t - 20.0);
+        for (auto& p : frame) p = static_cast<unsigned char>(5 + noise.next(2));
+        add_disc(frame, 589.0, 497.0, 4.0, 16);
+        if (std::fmod(t + 10.0, 0.25) >= 0.05) add_disc(frame, mx, 491.0, 5.0, 20);
+        tracker.add_frame(frame, t);
+        const rift::MarkerState& s = tracker.state();
+        if (t < 4.0) continue;
+        ++pictures;
+        off = std::hypot(s.x - mx, s.y - 491.0);
+        if (!s.confirmed || off > 20.0) ++blind;
+    }
+    const bool ok = blind <= pictures / 20 && off < 20.0;
+    std::printf(
+        "%-46s %s: without it %.1f%% of the time, rejected %d times, off by %.0f px at the end\n",
+        "hovering next to a steady light", ok ? "OK  " : "FAIL", 100.0 * blind / pictures,
+        tracker.state().rejected, off);
+    return ok;
+}
+
 }  // namespace
 
 int main(int argc, char**) {
@@ -380,5 +412,6 @@ int main(int argc, char**) {
         all = faint_marker(seed, true, true) && all;
     }
     all = picked_up() && all;
+    all = next_to_a_steady_light() && all;
     return all ? 0 : 1;
 }
