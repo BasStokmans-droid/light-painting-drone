@@ -392,3 +392,20 @@ TEST(FlightSpace, WithTheFrontSensorBlindTheSideSensorKeepsTheHeight) {
                                                  sim.side()->y_px - home_side.y_px}));
     EXPECT_LT(std::abs(sim.position_m().z), 0.06);
 }
+
+TEST(FlightSpace, APathThatStoppedGoesOnWhereItStopped) {
+    constexpr lpd::Rgbw kRed{.r = 255};
+    // 1 m to the left in 10 s, dark, and then 1 m up in 10 s with the light on.
+    const lpd::Show path{{{0.0, {}, lpd::kLedOff},
+                          {10.0, {-1.0, 0.0, 0.0}, kRed},
+                          {20.0, {-1.0, 0.0, 1.0}, lpd::kLedOff}}};
+    const lpd::Show rest = lpd::rest_of(path, 15.5);  // stopped halfway up, half a second later
+    EXPECT_EQ(lpd::length(rest.waypoints.front().position_m), 0.0);  // from home
+    const lpd::Waypoint& join = rest.waypoints[2];
+    EXPECT_NEAR(join.position_m.x, -1.0, 1e-9);
+    EXPECT_NEAR(join.position_m.z, 0.5, 1e-9);
+    EXPECT_TRUE(lpd::sample(rest, join.time_s - 0.01).color.is_off());  // dark on the way
+    EXPECT_EQ(lpd::sample(rest, join.time_s + 0.01).color.r, 255);
+    EXPECT_NEAR(rest.duration_s() - join.time_s, 5.0, 1e-9);  // as fast as before
+    EXPECT_NEAR(rest.waypoints.back().position_m.z, 1.0, 1e-9);
+}

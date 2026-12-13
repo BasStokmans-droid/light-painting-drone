@@ -297,6 +297,24 @@ Show enlarged(const Show& path, double times) {
     return result;
 }
 
+Show rest_of(const Show& path, double from_s) {
+    constexpr double kOverlap_s = 0.5;
+    constexpr double kTravel_mps = 0.14;
+    constexpr double kSettle_s = 1.2;  // dark, before the line goes on: the drone overshoots
+    from_s = std::max(0.0, from_s - kOverlap_s);
+    const ShowSample from = sample(path, from_s);
+    const double there_s = std::max(0.1, length(from.position_m) / kTravel_mps);
+    const double start_s = there_s + kSettle_s;
+    Show rest{{{0.0, {}, kLedOff},
+               {there_s, from.position_m, kLedOff},
+               {start_s, from.position_m, from.color}}};
+    for (const Waypoint& point : path.waypoints)
+        if (point.time_s > from_s)
+            rest.waypoints.push_back(
+                {start_s + point.time_s - from_s, point.position_m, point.color});
+    return rest;
+}
+
 SpaceCorner middle_of(const std::vector<SpaceCorner>& corners) {
     const Seen seen = between_corners(corners, {0.5, 0.5, 0.5});
     return {.front = {.x_px = seen[0], .y_px = seen[1]},

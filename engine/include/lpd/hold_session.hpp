@@ -73,8 +73,11 @@ struct HoldSessionParams {
     // stays this far inside. The corners are marked by flying the drone into them, so the real wall
     // is at least half a drone farther away.
     double box_margin_m = 0.10;
-    // The drone flies about this far behind the path, so the light follows that much later too.
-    double light_delay_s = 0.4;
+    // The light goes ahead of the path, for one round of the tracker and the way to the light. The
+    // drone itself is on time, as the path waits for it: on 2026-12-13 it was
+    // 0.2 cm behind on average, and a light 0.4 s later than the path missed the first 5 cm of
+    // every line.
+    double light_ahead_s = 0.03;
     // The path waits for the drone: up to the first distance from the path's point it runs at full
     // speed, then slower, and from the second on it almost stands still until the drone is back.
     double on_path_m = 0.02;
@@ -143,6 +146,8 @@ class HoldSession {
     bool start_circle(double now_s, CirclePlane plane);
     void stop_path() { end_path(path_name_ + " stopped with X"); }
     const std::string& path_end() const { return path_end_; }
+    // How far into the circle or path it is, or was when it stopped.
+    double path_time_s() const { return path_time_s_; }
     // The light the path asks for now. Off when no path is flown, or while it waits for a lost
     // marker.
     Rgbw path_light() const { return stage_ == HoldStage::kFollowing ? path_light_ : kLedOff; }
@@ -216,6 +221,7 @@ class HoldSession {
     Vec3 last_place_m_;       // x right, y forward, z up: for the directions of a lost sensor
     Calibrator calibrator_;
     double path_start_s_ = 0.0;
+    double path_time_s_ = 0.0;
     double path_last_s_ = 0.0;   // the last update during a path
     double front_seen_s_ = 0.0;  // when each sensor was last trusted, during a path
     double side_seen_s_ = 0.0;

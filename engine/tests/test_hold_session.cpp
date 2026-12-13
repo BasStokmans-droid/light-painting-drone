@@ -3,6 +3,7 @@
 #include <numbers>
 
 #include "fake_sensor_drone.hpp"
+#include "lpd/flight_space.hpp"
 #include "lpd/hold_session.hpp"
 #include "lpd/rift_sim.hpp"
 
@@ -472,7 +473,7 @@ TEST(HoldSession, TheWallsReplaceTheFenceAroundHome) {
     EXPECT_TRUE(session.caution().empty()) << session.caution();
 }
 
-TEST(HoldSession, ThePathSwitchesTheLightALittleLaterThanItsPoints) {
+TEST(HoldSession, ThePathSwitchesTheLightJustBeforeItsPoints) {
     auto session = holding();
     session.update(10.0, lpd::PixelOffset{}, lpd::PixelOffset{});
     const auto path = lpd::path_from_text("0 0 0 0 0 0 0 0\n1 0 0 0 255 0 0 9\n3 0 0 0 0 0 0 0\n");
@@ -482,9 +483,26 @@ TEST(HoldSession, ThePathSwitchesTheLightALittleLaterThanItsPoints) {
         session.update(now_s, lpd::PixelOffset{}, lpd::PixelOffset{});
         return session.path_light();
     };
-    EXPECT_TRUE(light_at(11.2).is_off());  // the drone is still on its way to the point
-    EXPECT_EQ(light_at(11.5), (lpd::Rgbw{.r = 255, .w = 9}));
+    EXPECT_TRUE(light_at(10.8).is_off());
+    // A colour needs a moment to reach the light.
+    EXPECT_EQ(light_at(10.98), (lpd::Rgbw{.r = 255, .w = 9}));
     EXPECT_TRUE(light_at(13.1).is_off());  // the path is done: dark
+}
+
+TEST(HoldSession, AStoppedPathSaysHowFarItCame) {
+    auto session = holding();
+    session.update(10.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+    // Waits at home for 20 s: nothing to fall behind on.
+    const auto path = lpd::path_from_text("0 0 0 0 0 0 0 0\n20 0 0 0 0 0 0 0\n");
+    ASSERT_TRUE(path && session.start_path(10.0, *path)) << session.path_end();
+    for (double now_s = 10.0; now_s <= 18.0; now_s += 0.02)
+        session.update(now_s, lpd::PixelOffset{}, lpd::PixelOffset{});
+    session.stop_path();
+    EXPECT_NEAR(session.path_time_s(), 8.0, 0.05);
+    // And what is left of it can be flown from home.
+    EXPECT_TRUE(session.start_path(18.0, lpd::rest_of(*path, session.path_time_s())))
+        << session.path_end();
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);
 }
 
 TEST(HoldSession, ThePathWaitsForADroneThatStaysBehind) {

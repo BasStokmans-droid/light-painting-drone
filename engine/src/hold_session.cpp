@@ -136,6 +136,7 @@ bool HoldSession::start_path(double now_s, const Show& path, std::string name) {
     path_needs_side_ = needs_side;
     path_end_.clear();
     path_start_s_ = path_last_s_ = front_seen_s_ = side_seen_s_ = now_s;
+    path_time_s_ = 0.0;
     stage_ = HoldStage::kFollowing;
     path_light_ = kLedOff;
     return true;
@@ -428,7 +429,7 @@ HoldCommand HoldSession::follow(double now_s, const Trusted& seen) {
     // After a gap in the rounds only a moment counts as waiting: where the drone is now says
     // nothing about the rest.
     path_start_s_ += paused ? dt_s : std::min(dt_s, 0.1) * (1.0 - pace);
-    const double time_s = now_s - path_start_s_;
+    const double time_s = path_time_s_ = now_s - path_start_s_;
     if (time_s >= path_.duration_s()) {
         end_path(path_name_ + " done");
         return hold(now_s, seen);
@@ -437,7 +438,7 @@ HoldCommand HoldSession::follow(double now_s, const Trusted& seen) {
     const Vec3 speed_mps = point.velocity_mps * pace;
     learn_drift(now_s, seen, point.position_m, speed_mps);
     // Also while the path pauses: the drone stays there, so the line stays whole.
-    path_light_ = sample(path_, time_s - params_.light_delay_s).color;
+    path_light_ = sample(path_, time_s + params_.light_ahead_s).color;
     // Each direction follows the moving point on its own sensor. A sensor briefly lost: its
     // directions fly the point's own speed, without a correction, until it is back.
     const Calibration& calibration = *calibration_;

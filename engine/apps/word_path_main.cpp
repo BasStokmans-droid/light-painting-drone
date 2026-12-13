@@ -29,7 +29,6 @@ namespace {
 constexpr double kDraw_mps = 0.10;    // slow, so the drone follows closely
 constexpr double kTravel_mps = 0.14;  // dark, between lines
 constexpr double kSettle_s = 1.2;     // dark, at the start of a line: the drone overshoots a turn
-constexpr double kGap = 0.35;         // between letters, in letter widths
 // In letter heights:
 constexpr double kRayGap = 0.15;    // from the word to the rays
 constexpr double kRay = 0.25;       // how long a ray is
@@ -82,22 +81,25 @@ const std::map<char, Letter>& letters() {
 }
 
 // All lines of the word in metres, its middle at (0, 0). Empty if a letter is missing.
-std::vector<Line> write_word(const std::string& text, double width_m, double height_m) {
-    double width = -kGap;
+std::vector<Line> write_word(const std::string& text, double width_m, double height_m,
+                             double gap_m) {
+    double width = 0.0;
     for (const char c : text) {
         if (!letters().contains(c)) return {};
-        width += letters().at(c).width + kGap;
+        width += letters().at(c).width;
     }
-    const double unit_m = width_m / std::max(width, 0.1);
+    if (text.empty()) return {};
+    const double unit_m = (width_m - gap_m * static_cast<double>(text.size() - 1)) / width;
+    if (unit_m <= 0.0) return {};
     std::vector<Line> lines;
-    double left = -width / 2.0;
+    double left_m = -width_m / 2.0;
     for (const char c : text) {
         const Letter& letter = letters().at(c);
         for (Line line : letter.lines) {
-            for (Spot& spot : line) spot = {(left + spot.x) * unit_m, (spot.y - 0.5) * height_m};
+            for (Spot& spot : line) spot = {left_m + spot.x * unit_m, (spot.y - 0.5) * height_m};
             lines.push_back(std::move(line));
         }
-        left += letter.width + kGap;
+        left_m += letter.width * unit_m + gap_m;
     }
     return lines;
 }
@@ -149,6 +151,7 @@ int main(int argc, char** argv) {
     std::string word;
     double width_m = 0.85;
     double height_m = 0.32;
+    double gap_m = 0.10;  // between letters: the drone is up to 8 cm off its line
     int rays = 12;
     double corner_s = 0.5;
     bool from_side = false;
@@ -158,6 +161,8 @@ int main(int argc, char** argv) {
             width_m = std::atof(argv[++i]);
         else if (arg == "--height" && i + 1 < argc)
             height_m = std::atof(argv[++i]);
+        else if (arg == "--gap" && i + 1 < argc)
+            gap_m = std::atof(argv[++i]);
         else if (arg == "--rays" && i + 1 < argc)
             rays = std::atoi(argv[++i]);
         else if (arg == "--corner" && i + 1 < argc)
@@ -168,7 +173,7 @@ int main(int argc, char** argv) {
             word = arg;
     }
     const std::vector<Line> lines =
-        word.empty() ? std::vector<Line>{} : write_word(word, width_m, height_m);
+        word.empty() ? std::vector<Line>{} : write_word(word, width_m, height_m, gap_m);
     if (lines.empty() || width_m <= 0.0 || height_m <= 0.0) {
         std::cerr << "Usage: lpd_word_path WORD. Letters so far: E R T V Y i.\n";
         return 1;

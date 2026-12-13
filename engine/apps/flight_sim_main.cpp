@@ -82,8 +82,8 @@ bool parse(int argc, char** argv, Options& options) {
             options.session.on_path_m = value;
         } else if (arg == "--wait-path" && number(value)) {
             options.session.wait_path_m = value;
-        } else if (arg == "--light-delay" && number(value)) {
-            options.session.light_delay_s = value;
+        } else if (arg == "--light-ahead" && number(value)) {
+            options.session.light_ahead_s = value;
         } else if (arg == "--gain" && number(value)) {
             options.session.hold.gain_per_s = value;
         } else if (arg == "--deadband" && number(value)) {

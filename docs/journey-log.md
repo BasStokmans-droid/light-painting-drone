@@ -717,3 +717,32 @@ drone may be the cause; that is not proven.
 - 173 automated tests pass. Not flown yet.
 - **No flying in the dark.** The drone needs its own camera to fly the speed it is asked. So the lights stay on, and
   the photo is made from a video: of every spot the brightest moment.
+
+## 2026-12-13, late evening: a crash, and the first word in the air
+
+**A crash.** The third flight calibrated the first time and held home within about 3 cm. Then someone stood in front
+of the front sensor. Blind, the drone rose about 30 cm, both sensors lost it, and it hit the wall. It still flies.
+
+- With the front sensor blind, the side sensor now keeps the height.
+- The tracker now listens to the tablet, and gives the drone back to the remote when the pilot takes over, when the
+  tablet stops answering, or when a sensor is blind for 5 s. That last one happened on the real drone and worked.
+
+**The first word.** In the fourth flight the drone drew all six letters, and lost the sensors in the decoration
+around them. By the log it was about 4 cm off its line on average, and 8 cm at worst. The drone itself was not late:
+the path waits for it. The picture was still not good, for three reasons:
+
+- **The light was late.** It was switched 0.4 s after the path on purpose, as the drone was thought to be that far
+  behind. So the first 5 cm of every line was missing, and the light stayed on into the next letter.
+- **The light was also asleep.** Between messages its WiFi dozes off. With a message every 0.2 s, as in this flight, it
+  answered a ping after 114 ms (up to 466 ms). With one every 0.02 s: after 8 ms (one of 20 took 311 ms). The tracker
+  now sends the colour every round.
+- **The letters were only 4 cm apart**, less than the drone can be off. A word now has a set gap (`--gap`).
+
+Also new: **R goes on with a path that stopped halfway**, from a little before where it stopped. Until now a lost
+sensor meant starting all over. The log now also keeps how far the path was and which colour was sent.
+
+- Twice the drone shot away by itself, at about 50 cm/s, while the code pushed the other way. The room lights had been
+  dimmed for the photo, which the camera under the drone needs. Likely the cause, not proven.
+- The white walls came out far too bright in the picture. Dimming is no option, so the plan is to film, and take the
+  empty room out of the video afterwards. Tried on a made-up video only.
+- 181 automated tests pass. The new light timing, the wider letters and R have not been flown yet.
