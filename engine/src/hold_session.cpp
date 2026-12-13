@@ -32,6 +32,7 @@ HoldSession::HoldSession(const HoldSessionParams& params)
 
 void HoldSession::take_control() {
     stage_ = resting_stage();
+    drift_push_ = {};
     home_moved();
 }
 
@@ -201,18 +202,18 @@ HoldCommand HoldSession::update(double now_s, const std::optional<PixelOffset>& 
                 (allowed.right_mps != command.right_mps || allowed.up_mps != command.up_mps ||
                  allowed.forward_mps != command.forward_mps))
                 calibrator_.refuse("a wall cut a move short: put home farther from the walls");
-            if (calibrator_.running()) return allowed;
+            if (calibrator_.running()) return against_drift(allowed);
             if (calibrator_.result()) calibration_ = calibrator_.result();
             stage_ = resting_stage();
             return {};
         }
         case HoldStage::kHolding: {
             const Trusted seen = trust(now_s, front, side);
-            return keep_in_box(hold(seen), seen);
+            return against_drift(keep_in_box(hold(now_s, seen), seen));
         }
         case HoldStage::kFollowing: {
             const Trusted seen = trust(now_s, front, side);
-            return keep_in_box(follow(now_s, seen), seen);
+            return against_drift(keep_in_box(follow(now_s, seen), seen));
         }
     }
     return {};
@@ -334,7 +335,42 @@ HoldSession::Trusted HoldSession::straighten(Trusted seen) {
     return seen;
 }
 
-HoldCommand HoldSession::hold(const Trusted& seen) const {
+void HoldSession::learn_drift(double now_s, const Trusted& seen, const Vec3& target_m,
+                              const Vec3& speed_mps) {
+    const double dt_s = std::clamp(now_s - learned_s_, 0.0, 0.1);
+    learned_s_ = now_s;
+    const Calibration& calibration = *calibration_;
+    Vec3 off_m;
+    if (seen.front) {
+        off_m.x = target_m.x - seen.front->x_px / calibration.right.px_per_m;
+        off_m.z = target_m.z - seen.front->y_px / calibration.up.px_per_m;
+    }
+    if (seen.side && calibration.forward)
+        off_m.y = target_m.y - seen.side->x_px / calibration.forward->px_per_m;
+    if (length(off_m) > params_.learn_within_m) return;
+    if (const double speed = length(speed_mps); speed > 0.0) {
+        const Vec3 along = speed_mps / speed;
+        off_m -= along * dot(along, off_m);
+    }
+    const auto learn = [&](double& push_mps, double off) {
+        push_mps = std::clamp(push_mps + params_.learn_per_s2 * off * dt_s, -params_.push_max_mps,
+                              params_.push_max_mps);
+    };
+    learn(drift_push_.x, off_m.x);
+    learn(drift_push_.y, off_m.y);
+    learn(drift_push_.z, off_m.z);
+}
+
+HoldCommand HoldSession::against_drift(HoldCommand command) const {
+    const double max_mps = params_.hold.max_speed_mps;
+    command.right_mps = std::clamp(command.right_mps + drift_push_.x, -max_mps, max_mps);
+    command.forward_mps = std::clamp(command.forward_mps + drift_push_.y, -max_mps, max_mps);
+    command.up_mps = std::clamp(command.up_mps + drift_push_.z, -max_mps, max_mps);
+    return command;
+}
+
+HoldCommand HoldSession::hold(double now_s, const Trusted& seen) {
+    learn_drift(now_s, seen, {}, {});
     // Each direction steers on its own sensor. A sensor that can't be trusted: those directions
     // get zero, hover rather than steer on wrong information.
     const Calibration& calibration = *calibration_;
@@ -375,12 +411,12 @@ HoldCommand HoldSession::follow(double now_s, const Trusted& seen) {
     if (front_gone_s > params_.coast_s + params_.pause_s) {
         end_path(
             std::format("{} stopped: the front sensor {}", path_name_, trust_text(front_trust_)));
-        return hold(seen);
+        return hold(now_s, seen);
     }
     if (side_gone_s > params_.coast_s + params_.pause_s) {
         end_path(
             std::format("{} stopped: the side sensor {}", path_name_, trust_text(side_trust_)));
-        return hold(seen);
+        return hold(now_s, seen);
     }
     // Gone longer than a short loss: the path waits (its clock stands still) and the drone
     // stays where it is, until the marker is back.
@@ -393,10 +429,11 @@ HoldCommand HoldSession::follow(double now_s, const Trusted& seen) {
     const double time_s = now_s - path_start_s_;
     if (time_s >= path_.duration_s()) {
         end_path(path_name_ + " done");
-        return hold(seen);
+        return hold(now_s, seen);
     }
     const ShowSample point = sample(path_, time_s);
     const Vec3 speed_mps = point.velocity_mps * pace;
+    learn_drift(now_s, seen, point.position_m, speed_mps);
     // Also while the path pauses: the drone stays there, so the line stays whole.
     path_light_ = sample(path_, time_s - params_.light_delay_s).color;
     // Each direction follows the moving point on its own sensor. A sensor briefly lost: its

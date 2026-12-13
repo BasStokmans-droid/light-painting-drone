@@ -332,3 +332,42 @@ TEST(FlightSpace, ALineTowardsTheFrontSensorStaysLevel) {
     std::cout << "moved " << end.x - start.x << " " << end.y - start.y << " " << end.z - start.z
               << "\n";
 }
+
+TEST(FlightSpace, ADriftingDroneStillCalibratesAndHoldsHome) {
+    // As on 2026-12-13: while the code steered, the drone drifted 5 cm/s to its left. Holding home
+    // it stayed 7 cm beside it, and every calibration was refused: left went twice as far as right.
+    const auto try_it = [](double learn_per_s2) {
+        lpd::RiftSimParams room = lpd::room_of_13_dec().sensors();
+        room.start_m = {};
+        room.drone.gust_mps = {};
+        room.drone.drift_mps = {-0.055, 0.0, 0.0};
+        room.noise_px = 0.0;
+        room.front_losses_per_s = room.side_losses_per_s = 0.0;
+        lpd::RiftSim sim(room);
+        lpd::HoldSession session({.learn_per_s2 = learn_per_s2, .with_side = true});
+        session.set_calibration(kRealCalibration);
+        session.take_control();
+        const auto home_front = *sim.front();
+        const auto home_side = *sim.side();
+        const auto fly = [&](double seconds) {
+            for (const double end_s = sim.time_s() + seconds; sim.time_s() < end_s;)
+                sim.step(session.update(sim.time_s(),
+                                        lpd::PixelOffset{sim.front()->x_px - home_front.x_px,
+                                                         sim.front()->y_px - home_front.y_px},
+                                        lpd::PixelOffset{sim.side()->x_px - home_side.x_px,
+                                                         sim.side()->y_px - home_side.y_px}));
+        };
+        fly(30.0);
+        const double off_m = std::abs(sim.position_m().x);
+        EXPECT_TRUE(
+            session.start_calibration(sim.time_s(), lpd::PixelOffset{}, lpd::PixelOffset{}));
+        fly(60.0);
+        return std::pair{off_m, session.calibrator().result().has_value()};
+    };
+    const auto [off_before_m, calibrated_before] = try_it(0.0);
+    EXPECT_GT(off_before_m, 0.05);
+    EXPECT_FALSE(calibrated_before);
+    const auto [off_m, calibrated] = try_it(lpd::HoldSessionParams{}.learn_per_s2);
+    EXPECT_LT(off_m, 0.015);
+    EXPECT_TRUE(calibrated);
+}

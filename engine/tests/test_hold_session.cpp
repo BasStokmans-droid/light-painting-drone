@@ -308,8 +308,8 @@ TEST(HoldSession, ALongerLossPausesTheCircle) {
     lpd::HoldCommand last;
     for (double t = 13.02; t < 16.0; t += 0.02) last = session.update(t, std::nullopt, {});
     EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);
-    EXPECT_EQ(last.right_mps, 0.0);
-    EXPECT_EQ(last.up_mps, 0.0);
+    EXPECT_NEAR(last.right_mps, 0.0, 0.001);
+    EXPECT_NEAR(last.up_mps, 0.0, 0.001);
     // Back: the circle goes on from about 4 s in (1 s of coasting), not from 6 s.
     const auto at_4s = lpd::circle_point({}, 4.0);
     const auto command =

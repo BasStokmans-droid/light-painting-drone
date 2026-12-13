@@ -414,6 +414,11 @@ class Flight {
             return;
         }
         shown_stage_ = session_.stage();
+        const lpd::Vec3& push = session_.drift_push();
+        say(
+            std::format("calibrating with a push against the drift of {:+.0f} cm/s right; {:+.0f} "
+                        "forward; {:+.0f} up",
+                        100.0 * push.x, 100.0 * push.y, 100.0 * push.z));
         std::cout << "Calibrating from home: right, left, up, down, forward, backward, 30 cm "
                      "each and back home in between, about a minute. "
                      "Space hands back to the remote at any moment.\n";

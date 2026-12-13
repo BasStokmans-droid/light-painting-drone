@@ -693,3 +693,27 @@ wide and 1.5 to 2.2 m deep: more room towards the side sensor than towards the f
   instead of 1.42, and stayed at least 12 cm from every marked wall.
 - The word facing the side sensor, flown again with the fix: finished in 3.3 minutes, at least 16 cm from every marked
   wall where it was 9 cm before.
+
+## 2026-12-13, evening: two flights, no word yet
+
+**Nothing arrived at the drone.** In the first flight the drone seemed to hold home, but every calibration was refused
+because it did not move at all. The router had given the tablet and the light new addresses, so every command went
+to an address where nobody was. The drone hovered by itself and the remote still steered. The tracker said "Virtual
+Stick on" without ever asking the tablet. It should check that the tablet answers.
+
+**Then it went too far to the left.** With the right addresses the drone followed the commands, but every calibration
+was refused again: 30 cm to the right came out at 50 to 90 px, 30 cm to the left at 135 to 180 px. The log shows why.
+While the code steered, the drone drifted to its left by itself, about 5 cm/s, and holding home took a steady push
+of 3 to 7 cm/s to the right. On 12 December that was mostly 0 to 3 cm/s. Too little light for the camera under the
+drone may be the cause; that is not proven.
+
+- The hold only reacted to how far off the drone was, so a steady drift left it about 5 cm beside home.
+- **Now it learns the drift** (the I of a PID loop): as long as the drone stays off on one side, a push against it
+  grows. The push also helps in the calibration moves, on a path, and when a sensor loses the marker for a moment.
+- In simulation, with this drift and 30 s of hovering first: no calibration out of 100 worked before, 91 do now.
+  Without any drift it costs a little: 88 instead of 95.
+- The whole word in the copy of the room, with this drift: calibrated the first time, finished in 2.7 minutes, at least
+  19 cm from every marked wall.
+- 173 automated tests pass. Not flown yet.
+- **No flying in the dark.** The drone needs its own camera to fly the speed it is asked. So the lights stay on, and
+  the photo is made from a video: of every spot the brightest moment.

@@ -39,6 +39,12 @@ const char* trust_text(SensorTrust trust);
 
 struct HoldSessionParams {
     HoldParams hold;
+    // A drone that keeps drifting the same way gets a steady push against it, learned from how far
+    // it stays off: this many m/s extra, every second, per metre off. 0: don't learn. On
+    // 2026-12-13 it drifted 5 cm/s to the left, and the calibration was refused for it.
+    double learn_per_s2 = 0.08;
+    double push_max_mps = 0.10;
+    double learn_within_m = 0.15;  // farther off it is on its way, not drifting
     CalibrationParams calibration;
     CircleParams circle;
     JumpGuardParams guard;
@@ -148,6 +154,8 @@ class HoldSession {
                        const std::optional<PixelOffset>& side = std::nullopt);
 
     HoldStage stage() const { return stage_; }
+    // The steady push against the drift, in m/s: x right, y forward, z up.
+    const Vec3& drift_push() const { return drift_push_; }
     // Why this frame did not steer on a sensor it could see (the safety checks), or empty.
     const std::string& caution() const { return caution_; }
     // Each sensor's verdict this frame.
@@ -178,8 +186,13 @@ class HoldSession {
     // Where the drone is, in metres from home: x right, y forward, z up. A lost sensor's
     // directions stay as they were.
     Vec3 place(const Trusted& seen, const Vec3& was_m) const;
-    HoldCommand hold(const Trusted& seen) const;
+    HoldCommand hold(double now_s, const Trusted& seen);
     HoldCommand follow(double now_s, const Trusted& seen);
+    // Learns the push against the drift from how far the drone is from where it should be.
+    // Moving along a path it is always a bit behind: only what is beside the line counts.
+    void learn_drift(double now_s, const Trusted& seen, const Vec3& target_m,
+                     const Vec3& speed_mps);
+    HoldCommand against_drift(HoldCommand command) const;
     void end_path(std::string reason);
     // How fast the path may run with the drone where it is: 1 as planned, less when it is behind.
     double path_pace(const ShowSample& point, const Trusted& seen) const;
@@ -197,7 +210,9 @@ class HoldSession {
     std::optional<FlightBox> box_;
     std::optional<BoxPoint> place_;
     Rgbw path_light_;
-    Vec3 last_place_m_;  // x right, y forward, z up: for the directions of a lost sensor
+    Vec3 drift_push_;
+    double learned_s_ = 0.0;  // when it last learned
+    Vec3 last_place_m_;       // x right, y forward, z up: for the directions of a lost sensor
     Calibrator calibrator_;
     double path_start_s_ = 0.0;
     double path_last_s_ = 0.0;   // the last update during a path

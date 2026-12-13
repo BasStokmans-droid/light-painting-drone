@@ -15,6 +15,10 @@
 //   --real-room                   the copy of the real room, with its crooked sensors
 //   --on-path M, --wait-path M     when a path waits for the drone
 //   --gain X, --deadband M: how the drone is steered along a path
+//   --drift MPS                   the drone drifts right by itself (minus: left)
+//   --learn X                     how fast the push against the drift is learned (0: never)
+//   --hold-first S                holds home this long before C, with the calibration of an
+//                                 earlier flight, as in a real one
 //   --path FILE                   also fly this path (P), after the circles (see paths/)
 
 #include <algorithm>
@@ -42,6 +46,7 @@ struct Options {
     lpd::RiftSimParams sim;
     lpd::HoldSessionParams session{.with_side = true};
     int runs = 1;
+    double hold_first_s = 0.0;
     std::optional<lpd::Show> path;  // --path FILE: also flown, after the circles
 };
 
@@ -83,6 +88,12 @@ bool parse(int argc, char** argv, Options& options) {
             options.session.hold.gain_per_s = value;
         } else if (arg == "--deadband" && number(value)) {
             options.session.hold.deadband_m = value;
+        } else if (arg == "--drift" && number(value)) {
+            options.sim.drone.drift_mps.x = value;
+        } else if (arg == "--hold-first" && number(value)) {
+            options.hold_first_s = value;
+        } else if (arg == "--learn" && number(value)) {
+            options.session.learn_per_s2 = value;
         } else if (arg == "--gusts" && number(value)) {  // times the gusts measured on 3 Dec
             options.sim.drone.gust_mps = options.sim.drone.gust_mps * value;
         } else if (arg == "--runs" && number(value)) {
@@ -159,16 +170,21 @@ class Flight {
         }
     }
 
-    bool calibrate() {
+    bool calibrate(double hold_first_s) {
+        if (hold_first_s > 0.0)  // the file of 2026-12-12
+            session_.set_calibration({.right = {-270.5},
+                                      .up = {-221.5},
+                                      .forward = lpd::AxisScale{-207.5},
+                                      .side_up = lpd::AxisScale{-216.2}});
         session_.take_control();
-        fly(2.0);
+        fly(std::max(2.0, hold_first_s));
         // Like pressing C again until both sensors see the marker.
         while (!session_.start_calibration(sim_.time_s(), sim_.front(), sim_.side())) {
-            if (sim_.time_s() > 30.0) return false;
+            if (sim_.time_s() > hold_first_s + 30.0) return false;
             fly(0.5);
         }
         fly(120.0, true);
-        if (!session_.calibration()) {
+        if (!session_.calibrator().result()) {
             if (print_)
                 std::cout << "Calibration refused: " << session_.calibrator().failure() << "\n";
             return false;
@@ -314,7 +330,7 @@ int main(int argc, char** argv) {
         params.seed = options.sim.seed + static_cast<unsigned>(run);
         params.drone.seed = params.seed;
         Flight flight(params, options.session, print);
-        if (!flight.calibrate()) continue;
+        if (!flight.calibrate(options.hold_first_s)) continue;
         ++calibrated;
         const double error = flight.calibration_error_percent(params);
         calibration_error_sum += error;
