@@ -41,6 +41,19 @@ std::optional<Calibration> HoldSession::calibration_from_home(const PixelOffset&
     return calibration_at(*calibration_, params_.focal_px, place({front, side}, {}));
 }
 
+std::vector<SpaceCorner> HoldSession::with_places(std::vector<SpaceCorner> corners,
+                                                  const HomePoint& front_home,
+                                                  const HomePoint& side_home) const {
+    if (!calibration_ || !front_home.is_set() || !side_home.is_set()) return corners;
+    for (SpaceCorner& corner : corners) {
+        corner.at_m =
+            place({front_home.offset_of(corner.front), side_home.offset_of(corner.side)}, {});
+        corner.front_farther = front_farther(*calibration_, params_.focal_px, corner.at_m.y);
+        corner.side_farther = side_farther(*calibration_, params_.focal_px, corner.at_m.x);
+    }
+    return corners;
+}
+
 void HoldSession::home_moved(const PixelOffset& front, const PixelOffset& side) {
     calibration_ = calibration_from_home(front, side);
     front_guard_.reset();

@@ -2,11 +2,13 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "lpd/axis_hold.hpp"
 #include "lpd/calibration.hpp"
 #include "lpd/circle_path.hpp"
 #include "lpd/flight_box.hpp"
+#include "lpd/flight_space.hpp"
 #include "lpd/hold_command.hpp"
 #include "lpd/home_point.hpp"
 #include "lpd/jump_guard.hpp"
@@ -111,6 +113,10 @@ class HoldSession {
     // The calibration as it would be this far from home.
     std::optional<Calibration> calibration_from_home(const PixelOffset& front,
                                                      const PixelOffset& side) const;
+    // The same corners of the flight space, seen from this home, now knowing where they are.
+    std::vector<SpaceCorner> with_places(std::vector<SpaceCorner> corners,
+                                         const HomePoint& front_home,
+                                         const HomePoint& side_home) const;
 
     // Starts the calibration flight. Returns false if a sensor it needs can't see the marker.
     // When it ends, the drone holds home with the new calibration, or with the old one if it

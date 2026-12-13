@@ -111,8 +111,6 @@ bool parse(int argc, char** argv, Options& options) {
     return true;
 }
 
-double dot(const lpd::Vec3& a, const lpd::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-
 // The distance from a point to the nearest point of a path's line.
 double distance_to(const lpd::Show& path, const lpd::Vec3& at) {
     double nearest_m = lpd::length(at - path.waypoints.front().position_m);

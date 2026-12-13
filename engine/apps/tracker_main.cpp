@@ -559,6 +559,8 @@ class Flight {
         const auto front_at = front_home.position();
         const auto side_at = side_home.position();
         if (!has_space_ || !session_.calibration()) return;
+        // Only a calibration of this flight says how far the corners are.
+        if (calibrated_) corners_ = session_.with_places(corners_, front_home, side_home);
         const auto seen = front && side ? lpd::place_in_space(corners_, *front, *side)
                                         : std::optional<lpd::SpacePlace>{};
         // Before there is a home, the distances are measured from where the drone is.
@@ -638,14 +640,20 @@ class Flight {
                 *session_.calibration_from_home(*front_home.offset_of(middle.front),
                                                 *side_home.offset_of(middle.side)),
                 middle.front, middle.side);
-            if (fill && space) {
-                const double times = lpd::times_to_fill(*space, path, kMargin_m + kWobble_m);
-                if (times > 0.0) path_ = lpd::enlarged(path, times);
-                say(std::format("the {} is made {:.2f} times as big to fill the space", name,
-                                times));
+            std::optional<lpd::SpaceCorner> home;
+            if (fill && !calibrated_)
+                return tell(now_s, name + " not started: calibrate first (C)", false);
+            if (fill) {
+                const auto fit = lpd::biggest_fit(corners_, path, kMargin_m + kWobble_m);
+                if (fit) {
+                    home = fit->home;
+                    path_ = lpd::enlarged(path, fit->times);
+                    say(std::format("the {} is made {:.2f} times as big to fill the space", name,
+                                    fit->times));
+                }
+            } else if (space) {
+                home = lpd::roomiest_home(corners_, *space, path_, kMargin_m);
             }
-            const auto home =
-                space ? lpd::roomiest_home(corners_, *space, path_, kMargin_m) : std::nullopt;
             if (!home)
                 return tell(now_s, name + " not started: it is too big for the flight space",
                             false);
@@ -1226,12 +1234,13 @@ void draw_spaces(cv::Mat& canvas, const std::vector<lpd::SpaceCorner>& corners, 
 void draw_path(cv::Mat& canvas, const std::vector<lpd::SpaceCorner>& path) {
     const cv::Scalar colour{120, 230, 120};
     for (std::size_t i = 1; i < path.size(); ++i) {
-        const auto& [front_a, side_a] = path[i - 1];
-        const auto& [front_b, side_b] = path[i];
-        cv::line(canvas, rift_point(front_a.x_px, front_a.y_px),
-                 rift_point(front_b.x_px, front_b.y_px), colour, 2, cv::LINE_AA);
-        cv::line(canvas, rift_point(side_a.x_px, side_a.y_px) + cv::Point{640, 0},
-                 rift_point(side_b.x_px, side_b.y_px) + cv::Point{640, 0}, colour, 2, cv::LINE_AA);
+        const lpd::SpaceCorner& from = path[i - 1];
+        const lpd::SpaceCorner& to = path[i];
+        cv::line(canvas, rift_point(from.front.x_px, from.front.y_px),
+                 rift_point(to.front.x_px, to.front.y_px), colour, 2, cv::LINE_AA);
+        cv::line(canvas, rift_point(from.side.x_px, from.side.y_px) + cv::Point{640, 0},
+                 rift_point(to.side.x_px, to.side.y_px) + cv::Point{640, 0}, colour, 2,
+                 cv::LINE_AA);
     }
 }
 

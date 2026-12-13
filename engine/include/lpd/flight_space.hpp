@@ -19,6 +19,11 @@ namespace lpd {
 struct SpaceCorner {
     LedDetection front;
     LedDetection side;
+    // Known after a calibration flight: where it is, in metres from that flight's home (right,
+    // forward, up), and how many times as far from each sensor as that home.
+    Vec3 at_m{};
+    double front_farther = 1.0;
+    double side_farther = 1.0;
 };
 
 // Whether these are eight corners, in the order of box_walls.hpp, with room between them.
@@ -61,9 +66,15 @@ std::optional<SpaceCorner> roomiest_home(const std::vector<SpaceCorner>& corners
                                          const SpaceAroundHome& space, const Show& path,
                                          double margin_m);
 
-// How many times as big this path can be in this space, with this margin around it. Zero or less:
-// no room at all.
-double times_to_fill(const SpaceAroundHome& space, const Show& path, double margin_m);
+// The home from which this path can be drawn biggest, and how many times as big, with this margin
+// to every wall. Looks at the walls as they stand, also when they are slanted. Needs corners that
+// know where they are. Nothing if there is no room at all.
+struct PathFit {
+    SpaceCorner home;
+    double times = 0.0;
+};
+std::optional<PathFit> biggest_fit(const std::vector<SpaceCorner>& corners, const Show& path,
+                                   double margin_m);
 // The path that many times as big, its lines drawn as fast as before.
 Show enlarged(const Show& path, double times);
 

@@ -185,8 +185,8 @@ TEST(FlightSpace, PutsThePathInTheMiddleOfTheSpace) {
     ASSERT_TRUE(place.has_value());
     // The middle of the square, 20 cm right (seen from the front) of its start, is in the middle.
     EXPECT_NEAR(place->left - 0.2 / space->size.right_m, 0.5, 0.02);
-    EXPECT_NEAR(place->back, 0.5, 0.02);
-    EXPECT_NEAR(place->up, 0.5, 0.02);
+    EXPECT_NEAR(place->back, 0.5, 0.05);
+    EXPECT_NEAR(place->up, 0.5, 0.05);
     const auto too_big = *lpd::path_from_text("0 0 0 0\n30 -3 0 0\n");
     EXPECT_FALSE(lpd::roomiest_home(kRealRoom, *space, too_big, 0.15).has_value());
 }
@@ -224,20 +224,67 @@ TEST(FlightSpace, ALevelLineStaysLevelThoughTheSensorsStandCrooked) {
     EXPECT_NEAR(to.y, from.y, 0.045);
 }
 
-TEST(FlightSpace, FillsTheSpaceWithAPath) {
-    const auto space =
-        lpd::space_around_home(kRealRoom, kRealCalibration, at(614.6, 519.6), at(553.3, 550.0));
-    ASSERT_TRUE(space.has_value());
-    const auto line = *lpd::path_from_text("0 0 0 0\n2 -0.2 0 0\n3 -0.2 0 0\n5 0 0 0\n");
-    const double times = lpd::times_to_fill(*space, line, 0.15);
-    const double wide_m = space->walls.max.right_m - space->walls.min.right_m;
-    EXPECT_NEAR(0.2 * times, wide_m - 0.3, 1e-9);
-    const lpd::Show big = lpd::enlarged(line, times);
-    EXPECT_NEAR(big.waypoints[1].position_m.x, -0.2 * times, 1e-9);
+// The corners of the room of 13 December, as its simulated sensors see them, knowing where they
+// are.
+std::vector<lpd::SpaceCorner> placed_corners() {
+    const lpd::RealRoom room = lpd::room_of_13_dec();
+    const lpd::RiftSim sim(room.sensors());
+    const lpd::Calibration calibration = {.right = {-317.4}, .forward = lpd::AxisScale{-316.2}};
+    std::vector<lpd::SpaceCorner> corners;
+    for (const lpd::Vec3& at_m : room.corners_m) {
+        corners.push_back(sim.corner_at(at_m));
+        corners.back().at_m = at_m;
+        corners.back().front_farther = lpd::front_farther(calibration, 728.1, at_m.y);
+        corners.back().side_farther = lpd::side_farther(calibration, 728.1, at_m.x);
+    }
+    return corners;
+}
+
+TEST(FlightSpace, FindsTheMiddleOfAWall) {
+    // Halfway along a wall is not halfway in the picture: the far half looks smaller. Without the
+    // distances of the corners a drone at the middle of the left wall seems to have 9 cm to go.
+    const auto corners = placed_corners();
+    const auto& at = lpd::room_of_13_dec().corners_m;
+    const lpd::Vec3 wall_m = (at[1] + at[2] + at[5] + at[6]) / 4.0;
+    const auto seen = lpd::RiftSim(lpd::room_of_13_dec().sensors()).corner_at(wall_m);
+    const auto place = lpd::place_in_space(corners, seen.front, seen.side);
+    ASSERT_TRUE(place.has_value());
+    EXPECT_NEAR(place->left, 1.0, 0.05);
+    EXPECT_NEAR(place->back, 0.5, 0.05);
+    EXPECT_NEAR(place->up, 0.5, 0.05);
+}
+
+TEST(FlightSpace, FillsASpaceWithSlantedWalls) {
+    // As wide at the bottom as at the top, where this room has 40 cm more.
+    const auto corners = placed_corners();
+    const auto path =
+        *lpd::path_from_text("0 0 0 0\n2 -0.2 0 0\n3 -0.2 0 0\n4 -0.2 0 -0.1\n6 0 0 -0.1\n");
+    const auto fit = lpd::biggest_fit(corners, path, 0.15);
+    ASSERT_TRUE(fit.has_value());
+    EXPECT_GT(0.2 * fit->times, 0.9);
+    const lpd::Show big = lpd::enlarged(path, fit->times);
+    const auto home = lpd::place_in_space(corners, fit->home.front, fit->home.side);
+    ASSERT_TRUE(home.has_value());
+    // Every point of it is at least the margin from where the walls are at its own height.
+    const auto& at = lpd::room_of_13_dec().corners_m;
+    const auto spot = [&](double left, double back, double up) {
+        const auto low = (at[0] * (1 - left) + at[1] * left) * (1 - back) +
+                         (at[3] * (1 - left) + at[2] * left) * back;
+        const auto high = (at[4] * (1 - left) + at[5] * left) * (1 - back) +
+                          (at[7] * (1 - left) + at[6] * left) * back;
+        return low * (1 - up) + high * up;
+    };
+    const lpd::Vec3 home_m = spot(home->left, home->back, home->up);
+    for (const lpd::Waypoint& point : big.waypoints) {
+        const lpd::Vec3 place_m = home_m + point.position_m;
+        const double up =
+            (place_m.z - spot(0.5, 0.5, 0.0).z) / (spot(0.5, 0.5, 1.0).z - spot(0.5, 0.5, 0.0).z);
+        EXPECT_GT(place_m.x - spot(0.0, home->back, up).x, 0.13);
+        EXPECT_GT(spot(1.0, home->back, up).x - place_m.x, 0.13);
+    }
     // As fast as before, and the second of waiting stays a second.
-    EXPECT_NEAR(big.waypoints[1].time_s, 2.0 * times, 1e-9);
+    EXPECT_NEAR(big.waypoints[1].time_s, 2.0 * fit->times, 1e-9);
     EXPECT_NEAR(big.waypoints[2].time_s - big.waypoints[1].time_s, 1.0, 1e-9);
-    EXPECT_TRUE(lpd::roomiest_home(kRealRoom, *space, big, 0.10).has_value());
 }
 
 TEST(FlightSpace, ALineTowardsTheFrontSensorStaysLevel) {

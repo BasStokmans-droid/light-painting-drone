@@ -686,5 +686,10 @@ wide and 1.5 to 2.2 m deep: more room towards the side sensor than towards the f
   was finished and readable, and stayed at least 9 cm from the marked walls.
 - **A word facing the front sensor touched the marked wall** (0 cm), while the tracker said 26 cm. Two causes: the
   space is narrower at the floor than at the ceiling, and the tracker took the middle of a wall to be in the middle
-  of the picture, where a camera makes the far half look smaller. That put the middle of the left wall 19 cm wrong.
-  Not solved yet, so this word is not for a real flight.
+  of the picture, where a camera makes the far half look smaller. At the middle of the left wall the drone seemed to
+  have 9 cm to go.
+- **The fix.** After the calibration every corner knows how far it is from both sensors and counts by that, and
+  `--fill` fits the path between the slanted walls as they stand. The word became smaller, 1.17 times its drawn size
+  instead of 1.42, and stayed at least 12 cm from every marked wall.
+- The word facing the side sensor, flown again with the fix: finished in 3.3 minutes, at least 16 cm from every marked
+  wall where it was 9 cm before.

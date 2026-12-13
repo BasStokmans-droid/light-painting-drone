@@ -22,17 +22,34 @@ Seen seen_at(const SpaceCorner& corner) {
     return {corner.front.x_px, corner.front.y_px, corner.side.x_px, corner.side.y_px};
 }
 
-// What the sensors see at a place between the corners: the average of the eight corners, each
-// counting more the closer it is. Along every edge that is the straight line between its corners.
-Seen between_corners(const std::vector<SpaceCorner>& corners, const Place& place) {
+// How much each corner counts at a place between them: more the closer it is.
+std::array<double, kBoxCorners> weights_at(const Place& place) {
     const auto [left, back, up] = place;
     const std::array<double, 4> round{(1 - left) * (1 - back), left * (1 - back), left * back,
                                       (1 - left) * back};
+    std::array<double, kBoxCorners> weights{};
+    for (std::size_t i = 0; i < kBoxCorners; ++i) weights[i] = round[i % 4] * (i < 4 ? 1 - up : up);
+    return weights;
+}
+
+// How many times as far from the sensor that Seen's k-th number comes from.
+double farther_at(const SpaceCorner& corner, std::size_t k) {
+    return k < 2 ? corner.front_farther : corner.side_farther;
+}
+
+// What the sensors see at a place between the corners: their average. The far half of a wall looks
+// smaller than the near half, so a corner counts more the farther it is from the sensor.
+Seen between_corners(const std::vector<SpaceCorner>& corners, const Place& place) {
+    const auto weights = weights_at(place);
     Seen seen{};
-    for (std::size_t i = 0; i < kBoxCorners; ++i) {
-        const double weight = round[i % 4] * (i < 4 ? 1 - up : up);
-        const Seen corner = seen_at(corners[i]);
-        for (std::size_t k = 0; k < seen.size(); ++k) seen[k] += weight * corner[k];
+    for (std::size_t k = 0; k < seen.size(); ++k) {
+        double all = 0.0;
+        for (std::size_t i = 0; i < kBoxCorners; ++i) {
+            const double weight = weights[i] * farther_at(corners[i], k);
+            seen[k] += weight * seen_at(corners[i])[k];
+            all += weight;
+        }
+        seen[k] /= all;
     }
     return seen;
 }
@@ -40,14 +57,16 @@ Seen between_corners(const std::vector<SpaceCorner>& corners, const Place& place
 Slopes slopes_at(const std::vector<SpaceCorner>& corners, const Place& place) {
     Slopes slopes{};
     for (std::size_t axis = 0; axis < 3; ++axis) {
-        // Straight in each direction, so the slope is simply the far side minus the near side.
+        // What a small step this way changes.
+        constexpr double kStep = 1e-3;
         Place low = place;
         Place high = place;
-        low[axis] = 0.0;
-        high[axis] = 1.0;
+        low[axis] -= kStep;
+        high[axis] += kStep;
         const Seen from = between_corners(corners, low);
         const Seen to = between_corners(corners, high);
-        for (std::size_t k = 0; k < from.size(); ++k) slopes[axis][k] = to[k] - from[k];
+        for (std::size_t k = 0; k < from.size(); ++k)
+            slopes[axis][k] = (to[k] - from[k]) / (2.0 * kStep);
     }
     return slopes;
 }
@@ -199,16 +218,68 @@ std::optional<SpaceCorner> roomiest_home(const std::vector<SpaceCorner>& corners
                            .up_m = (min.up_m + max.up_m - low.z - high.z) / 2.0});
 }
 
-double times_to_fill(const SpaceAroundHome& space, const Show& path, double margin_m) {
-    if (path.waypoints.empty()) return 0.0;
-    const auto [low, high] = reach_of(path);
-    const auto& [min, max] = space.walls;
-    const auto fits = [&](double room_m, double reach_m) {
-        return (room_m - 2.0 * margin_m) / std::max(reach_m, 0.01);
+std::optional<PathFit> biggest_fit(const std::vector<SpaceCorner>& corners, const Show& path,
+                                   double margin_m) {
+    if (corners.size() != kBoxCorners || path.waypoints.empty()) return std::nullopt;
+    const auto spot = [&](const Place& place) {
+        const auto weights = weights_at(place);
+        Vec3 at;
+        for (std::size_t i = 0; i < kBoxCorners; ++i) at += corners[i].at_m * weights[i];
+        return at;
     };
-    return std::min({fits(max.right_m - min.right_m, high.x - low.x),
-                     fits(max.forward_m - min.forward_m, high.y - low.y),
-                     fits(max.up_m - min.up_m, high.z - low.z)});
+    const Vec3 middle = spot({0.5, 0.5, 0.5});
+    // A wall is a flat plane through its middle, facing outwards, and how far the path reaches
+    // towards it.
+    struct Wall {
+        Vec3 middle;
+        Vec3 outwards;
+        double reach_m = 0.0;
+    };
+    std::array<Wall, 6> walls;
+    for (std::size_t i = 0; i < walls.size(); ++i) {
+        const auto on_wall = [&](double a, double b) {
+            const double wall = static_cast<double>(i % 2);  // the near or the far one
+            if (i < 2) return spot({wall, a, b});
+            if (i < 4) return spot({a, wall, b});
+            return spot({a, b, wall});
+        };
+        Wall& wall = walls[i];
+        wall.middle = on_wall(0.5, 0.5);
+        const Vec3 a = on_wall(1.0, 0.5) - on_wall(0.0, 0.5);
+        const Vec3 b = on_wall(0.5, 1.0) - on_wall(0.5, 0.0);
+        wall.outwards = {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+        const double size = length(wall.outwards);
+        if (size < 1e-6) return std::nullopt;
+        wall.outwards *= (dot(wall.outwards, wall.middle - middle) < 0.0 ? -1.0 : 1.0) / size;
+        for (const Waypoint& point : path.waypoints)
+            wall.reach_m = std::max(wall.reach_m, dot(wall.outwards, point.position_m));
+    }
+    // Simply tries homes all over the space, every 2% of it.
+    constexpr int kTries = 50;
+    Place best{};
+    double times = 0.0;
+    for (int left = 0; left <= kTries; ++left)
+        for (int back = 0; back <= kTries; ++back)
+            for (int up = 0; up <= kTries; ++up) {
+                const Place place{left / double{kTries}, back / double{kTries},
+                                  up / double{kTries}};
+                const Vec3 home = spot(place);
+                double fits = 1e9;
+                for (const Wall& wall : walls) {
+                    const double room_m = dot(wall.outwards, wall.middle - home) - margin_m;
+                    fits =
+                        std::min(fits, room_m < 0.0 ? 0.0 : room_m / std::max(wall.reach_m, 1e-6));
+                }
+                if (fits > times) {
+                    times = fits;
+                    best = place;
+                }
+            }
+    if (times <= 0.0) return std::nullopt;
+    const Seen seen = between_corners(corners, best);
+    return PathFit{.home = {.front = {.x_px = seen[0], .y_px = seen[1]},
+                            .side = {.x_px = seen[2], .y_px = seen[3]}},
+                   .times = times};
 }
 
 Show enlarged(const Show& path, double times) {
