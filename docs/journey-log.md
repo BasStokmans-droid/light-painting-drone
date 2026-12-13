@@ -820,3 +820,17 @@ calibration, made while the drone was drifting, measured the marked space as sma
   In the same space that gives about 97 cm, with 11 cm between the letters instead of 7. More needs a larger marked
   space.
 - Added a flat fox's head in orange and white, which fills the space better than a long word. Neither has flown yet.
+
+**The ruler was wrong.** The word kept coming out smaller than the space, and a drawing of that space showed why: an
+edge that is 1.70 m in the room was 0.78 m for the program. Its ruler comes from the calibration flight, which counts
+how far the drone was asked to move. It moves further: asked for 0.3 m, it went 0.45 m up and down, and about 0.6 m
+the other ways.
+
+- Checked without that flight. Both sensors saw the marker at the same moment in 1352 places, which is enough to work
+  out how the two stand. They agree within about 1 pixel; the 1.70 m edge gives the scale. The marked space is about
+  2 by 1.7 m at the bottom and 2 m high, not 1 by 0.8 by 1.2.
+- Paths still stay inside: the walls and the path are measured with the same wrong ruler. But drawings come out
+  stretched sideways, and the distances in metres earlier in this log are too small.
+- The word is now 45% taller with more room between the letters, and turned 30 degrees, as the space lies at an angle.
+  The fox became a whole sitting fox in one line, and narrower on paper to undo the stretching. Neither has flown yet.
+- Open: take the scale from the two sensors instead of from the calibration flight.

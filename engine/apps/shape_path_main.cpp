@@ -6,15 +6,15 @@
 //   lpd_shape_path rings > paths/rings.txt   three rings through each other, like a globe
 //   lpd_shape_path knot  > paths/knot.txt    one line knotted through itself, in all colours
 //   lpd_shape_path butterfly > paths/butterfly.txt   four wings in a V, left and right the same
-//   lpd_shape_path fox > paths/fox.txt      a flat fox's head, orange and white
+//   lpd_shape_path fox > paths/fox.txt      a sitting fox from the side, flat, in one line
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <initializer_list>
 #include <iostream>
 #include <numbers>
 #include <string_view>
+#include <vector>
 
 #include "path_pen.hpp"
 
@@ -180,36 +180,68 @@ void butterfly(Pen& pen) {
     wing(kBack, -1.0, false, 0.33, 0.33);
 }
 
-// Flat, facing the viewer: the outline, the edge of the white cheeks, the nose and two eyes.
+// Flat, from the side: a sitting fox in one closed line. Made for a drone that wobbles a few
+// centimetres: round lines that stay well apart, so a wobble looks like a pencil stroke, and the
+// line ends where it starts, under the bright dot of the nose, so nobody sees whether the ends
+// meet.
 void fox(Pen& pen) {
-    constexpr double kWidth_m = 1.1;
     constexpr double kHeight_m = 1.0;
-    constexpr double kCorner_s = 0.5;
+    // Narrower on paper: on 2026-12-14 a metre sideways by the calibration really was 1.68 m, and a
+    // metre up 1.32 m.
+    constexpr double kWidth_m = 0.8;
+    constexpr int kSteps = 6;  // between two points
     constexpr lpd::Rgbw kOrange{.r = 255, .g = 80};
     constexpr lpd::Rgbw kWhite{.w = 255};
-    // To the viewer's right, and up. The viewer's right is the drone's left.
-    const auto at = [](double right, double up) {
-        return lpd::Vec3{-right * kWidth_m, 0.0, up * kHeight_m};
+    struct Point {
+        double right = 0.0;  // to the viewer's right: the drone's left
+        double up = 0.0;
     };
-    const auto line = [&](std::initializer_list<lpd::Vec3> points, lpd::Rgbw color) {
-        for (const lpd::Vec3& point : points) {
-            pen.go(point, kDraw_mps, color);
-            pen.wait(kCorner_s, color);
+    const auto at = [](const Point& p) {
+        return lpd::Vec3{-p.right * kWidth_m, 0.0, p.up * kHeight_m};
+    };
+    // A round line through all these points (a Catmull-Rom curve).
+    const auto round = [&](const std::vector<Point>& points, lpd::Rgbw color) {
+        for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+            const Point& a = points[i == 0 ? 0 : i - 1];
+            const Point& b = points[i];
+            const Point& c = points[i + 1];
+            const Point& d = points[std::min(i + 2, points.size() - 1)];
+            for (int step = 1; step <= kSteps; ++step) {
+                const double t = static_cast<double>(step) / kSteps;
+                const auto mix = [t](double p, double q, double r, double s) {
+                    return 0.5 *
+                           (2.0 * q + (r - p) * t + (2.0 * p - 5.0 * q + 4.0 * r - s) * t * t +
+                            (3.0 * q - p - 3.0 * r + s) * t * t * t);
+                };
+                pen.go(at({mix(a.right, b.right, c.right, d.right), mix(a.up, b.up, c.up, d.up)}),
+                       kDraw_mps, color);
+            }
         }
     };
-    const lpd::Vec3 left_cheek = at(-0.5, -0.02);
-    const lpd::Vec3 right_cheek = at(0.5, -0.02);
-    start_line(pen, left_cheek);
-    line({at(-0.44, 0.5), at(-0.17, 0.24), at(0.17, 0.24), at(0.44, 0.5), right_cheek,
-          at(0.0, -0.5), left_cheek},
-         kOrange);
-    line({at(-0.17, -0.1), at(0.0, -0.4)}, kWhite);
-    pen.wait(1.0, kWhite);  // the nose: standing still makes a bright dot
-    line({at(0.17, -0.1), right_cheek}, kWhite);
-    start_line(pen, at(0.28, 0.12));
-    pen.go(at(0.13, 0.05), kDraw_mps, kWhite);
-    start_line(pen, at(-0.13, 0.05));
-    pen.go(at(-0.28, 0.12), kDraw_mps, kWhite);
+    const auto dot = [&](const Point& p) {
+        start_line(pen, at(p));
+        pen.wait(1.5, kWhite);
+    };
+    constexpr Point kNose{-0.50, 0.20};
+    dot({-0.29, 0.22});  // the eye
+    dot(kNose);
+    // Over the head with both ears, and down the back.
+    round({kNose, {-0.40, 0.27}, {-0.31, 0.32}}, kOrange);
+    round({{-0.31, 0.32}, {-0.29, 0.42}, {-0.25, 0.50}}, kOrange);
+    round({{-0.25, 0.50}, {-0.19, 0.43}, {-0.15, 0.34}}, kOrange);
+    round({{-0.15, 0.34}, {-0.11, 0.42}, {-0.05, 0.48}}, kOrange);
+    round({{-0.05, 0.48}, {-0.01, 0.30}, {0.06, 0.10}, {0.15, -0.08}, {0.20, -0.26}}, kOrange);
+    // The tail: up, its white tip, and down around the outside to the front paw.
+    round({{0.20, -0.26}, {0.30, -0.12}, {0.32, 0.04}}, kOrange);
+    round({{0.32, 0.04}, {0.33, 0.14}, {0.40, 0.26}}, kWhite);
+    round({{0.40, 0.26}, {0.48, 0.14}, {0.50, 0.00}}, kWhite);
+    round(
+        {{0.50, 0.00}, {0.49, -0.22}, {0.38, -0.41}, {0.18, -0.49}, {-0.05, -0.50}, {-0.30, -0.49}},
+        kOrange);
+    // Up the front leg, the white chest and the jaw.
+    round({{-0.30, -0.49}, {-0.23, -0.30}, {-0.26, -0.10}, {-0.23, 0.05}, {-0.34, 0.11}, kNose},
+          kWhite);
+    pen.wait(1.0, kWhite);
 }
 
 }  // namespace
