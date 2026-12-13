@@ -79,6 +79,12 @@ target_link_libraries(lpd_tracker PRIVATE lpd_tracking lpd_net opencv_imgcodecs 
 add_executable(lpd_flight_sim apps/flight_sim_main.cpp)
 target_link_libraries(lpd_flight_sim PRIVATE lpd_tracking lpd_warnings)
 
+add_executable(lpd_word_path apps/word_path_main.cpp)
+target_link_libraries(lpd_word_path PRIVATE lpd_core lpd_warnings)
+
+add_executable(lpd_room_sim apps/room_sim_main.cpp)
+target_link_libraries(lpd_room_sim PRIVATE lpd_tracking lpd_net lpd_warnings)
+
 add_executable(lpd_flight_fit apps/flight_fit_main.cpp)
 target_link_libraries(lpd_flight_fit PRIVATE lpd_tracking lpd_warnings)
 

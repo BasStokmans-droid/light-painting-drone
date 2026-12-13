@@ -618,3 +618,51 @@ pictures agree within about 2 pixels.
 Tested: a simulated flight calibrates and flies the square in a crooked room with home 60 cm from a wall. The
 recorded home point, replayed through the tracker, now accepts the square and steers back after drifting. Not flown
 yet. In the simulated room the distances are within 12 cm near home. 162 automated tests pass.
+
+## 2026-12-13: yesterday's flight again, in a copy of the room
+
+**Checked on the recorded flight:** at all six moments the square or a circle was refused on 12 December, the new
+code finds room for it. While holding, it places the drone inside the marked space in 3,707 of 3,726 rounds, can't
+tell in 19, and never says outside.
+
+**Simulation only, from here on.** The simulator now has a copy of the real room (`lpd_room_sim`). Where both sensors
+stood and how their lenses bend was fitted to what they saw during that flight and to its calibration moves. A check
+the fit was not told about: the four floor corners came out at the same height within 2 cm. The real tracker runs in
+it unchanged, with the same keys, and `viewer/live.html` shows the room, the drone and its light live.
+
+- **The old program, same flight:** it refused the square at both homes, and with a steady 2 cm/s drift it got stuck
+  25 cm from home. The real flight said 24 cm.
+- **The new program:** it flew the square and both circles, at least 38 cm from every wall.
+
+New:
+
+- **The code finds the place.** P, V and O first move home to where the path has the most room, fly there, and start.
+  The path is drawn in both sensor pictures. A path that is too big is refused.
+- **Walls push back.** Closer than 15 cm to a wall the drone is pushed back in, up to 15 cm/s. With a marked space the
+  80 cm fence around home no longer applies.
+- **Paths can switch the light**, and `lpd_word_path` writes a word as such a path.
+
+What went wrong on the way: in the first simulated calibration the drone drifted 33 cm forward while right and up were
+measured, and ended 6 cm from the front wall. Directions that are not measured yet are now held with the previous
+calibration. With 2 cm/s of drift the calibration itself is still refused. The distance to a wall on the screen can
+be up to 16 cm too large far from the walls, and was at most 11 cm too large within 35 cm of one.
+
+## 2026-12-13: writing a word in the air (simulation only)
+
+The first simulated word came out readable but sloping by 8.5°. The front sensor is rolled a little, so a move to the
+right also looks like a move down. The recorded flight of 12 December shows the same. Calibration now also measures
+how much each direction leaks into the others and corrects for it, and the word came out level.
+
+Then the design: purple letters and twelve blue rays around them, with the light on as long as possible. Every time
+it goes off, the drone has to find the start of the next line again. The letters now take 10 lines instead of 15; the
+E goes from top right to the left, down and to the right in one line, and only then the middle bar.
+
+- **Broken lines.** The light went on 25 times where 22 were planned, once in the corner of the E. The path was fine:
+  a sensor had lost the marker for more than a second, and then the path pauses in the dark. The real front sensor
+  does that more often than the simulated one: 7 times in 175 s on 12 December.
+- **The path now waits for the drone.** It used to run on the clock, with the drone about half a second behind. Now it
+  slows down from 2 cm off the line and almost stands still from 8 cm. Over 40 gusty flights that helped only a
+  little: 4.7 cm off the line on average instead of 4.8, and 93 of 111 circles and paths finished instead of 87.
+- **Looking ahead** (steering on where the path will be in half a second) helped just as little and was removed.
+- **What does matter is the wind.** Without gusts the same word is 2.2 cm off. Letters of 32 cm show every wobble.
+- A dead zone of 1 cm around home instead of 3 cm keeps the hold within 0.5 cm in calm air, where it was 3 cm.

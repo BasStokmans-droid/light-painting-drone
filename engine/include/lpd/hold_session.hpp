@@ -62,6 +62,18 @@ struct HoldSessionParams {
     // With a flight box: never steer closer to its edges than this, and only start a path that
     // stays this far inside. Room for the drone's own size and for overshooting.
     double box_margin_m = 0.15;
+    // The drone flies about this far behind the path, so the light follows that much later too.
+    double light_delay_s = 0.4;
+    // The path waits for the drone: up to the first distance from the path's point it runs at full
+    // speed, then slower, and from the second on it almost stands still until the drone is back.
+    double on_path_m = 0.02;
+    double wait_path_m = 0.08;
+    // Closer to a wall than that, the drone is pushed back in: this many m/s per metre too close,
+    // up to the maximum. Gentle, because the drone reacts about half a second late.
+    double push_back_per_s = 0.6;
+    double push_back_max_mps = 0.15;
+    // Seen farther outside the walls than this, it is not the drone.
+    double beyond_walls_m = 0.5;
     // A path asking for more speed than this is refused: holding steers at up to 0.2 m/s, and
     // the drone needs some of that to correct. The circle peaks at about 0.09 m/s.
     double path_max_mps = 0.15;
@@ -111,6 +123,9 @@ class HoldSession {
     bool start_circle(double now_s, CirclePlane plane);
     void stop_path() { end_path(path_name_ + " stopped with X"); }
     const std::string& path_end() const { return path_end_; }
+    // The light the path asks for now. Off when no path is flown, or while it waits for a lost
+    // marker.
+    Rgbw path_light() const { return stage_ == HoldStage::kFollowing ? path_light_ : kLedOff; }
 
     // The speeds to send now, from the marker's offset from home in the front sensor and, if
     // there is one, the side sensor. Empty means not in view. Each direction only steers on its
@@ -130,6 +145,9 @@ class HoldSession {
         std::optional<PixelOffset> front;
         std::optional<PixelOffset> side;
     };
+    // Takes out what the other directions leak into each picture, so every offset shows only its
+    // own direction.
+    Trusted straighten(Trusted seen);
     Trusted trust(double now_s, const std::optional<PixelOffset>& front,
                   const std::optional<PixelOffset>& side);
     // This frame's markers, all trusted for now, and each sensor's verdict reset to match.
@@ -146,9 +164,14 @@ class HoldSession {
     HoldCommand hold(const Trusted& seen) const;
     HoldCommand follow(double now_s, const Trusted& seen);
     void end_path(std::string reason);
+    // How fast the path may run with the drone where it is: 1 as planned, less when it is behind.
+    double path_pace(const ShowSample& point, const Trusted& seen) const;
     // Why this path can't start now, or empty.
     std::string path_refusal(const Show& path, bool needs_side) const;
-    // Zero for every speed that would take the drone closer than box_margin_m to an edge.
+    // Both sensors together put the drone in the flight space, or just outside it.
+    bool placed() const;
+    // No speed that would take the drone closer than box_margin_m to a wall, and a push back in
+    // when it is closer.
     HoldCommand keep_in_box(HoldCommand command, const Trusted& seen) const;
 
     HoldSessionParams params_;
@@ -156,6 +179,8 @@ class HoldSession {
     std::optional<Calibration> calibration_;
     std::optional<FlightBox> box_;
     std::optional<BoxPoint> place_;
+    Rgbw path_light_;
+    Vec3 last_place_m_;  // x right, y forward, z up: for the directions of a lost sensor
     Calibrator calibrator_;
     double path_start_s_ = 0.0;
     double path_last_s_ = 0.0;   // the last update during a path

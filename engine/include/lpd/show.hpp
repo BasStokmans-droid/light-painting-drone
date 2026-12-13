@@ -23,6 +23,8 @@ struct Show {
     std::vector<Waypoint> waypoints;
 
     double duration_s() const;
+    // Whether any point turns the light on. Without, the path leaves the light as it is.
+    bool has_light() const;
 };
 
 // What the show asks for at one moment.
@@ -73,7 +75,8 @@ StrokeShow make_stroke_show(const std::vector<Stroke>& strokes, const Vec3& star
                             const StrokeShowParams& params = {});
 
 // A path for the drone to fly from home, as text: one point per line, "time_s right_m forward_m
-// up_m", in metres from home. Lines starting with # are notes. Nothing if a line can't be read.
+// up_m", in metres from home, and optionally the light from there on: "red green blue white", each
+// 0 to 255. Lines starting with # are notes. Nothing if a line can't be read.
 std::optional<Show> path_from_text(const std::string& text);
 
 }  // namespace lpd

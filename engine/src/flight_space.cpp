@@ -157,6 +157,38 @@ std::optional<SpaceAroundHome> space_around_home(const std::vector<SpaceCorner>&
     return space;
 }
 
+SpaceCorner seen_from_home(const std::vector<SpaceCorner>& corners, const SpaceAroundHome& space,
+                           const BoxPoint& at) {
+    const Seen seen =
+        between_corners(corners, {space.home.left + at.right_m / space.size.right_m,
+                                  space.home.back + at.forward_m / space.size.forward_m,
+                                  space.home.up + at.up_m / space.size.up_m});
+    return {.front = {.x_px = seen[0], .y_px = seen[1]},
+            .side = {.x_px = seen[2], .y_px = seen[3]}};
+}
+
+std::optional<SpaceCorner> roomiest_home(const std::vector<SpaceCorner>& corners,
+                                         const SpaceAroundHome& space, const Show& path,
+                                         double margin_m) {
+    if (path.waypoints.empty()) return std::nullopt;
+    Vec3 low = path.waypoints.front().position_m;
+    Vec3 high = low;
+    for (const Waypoint& point : path.waypoints) {
+        const Vec3& at = point.position_m;
+        low = {std::min(low.x, at.x), std::min(low.y, at.y), std::min(low.z, at.z)};
+        high = {std::max(high.x, at.x), std::max(high.y, at.y), std::max(high.z, at.z)};
+    }
+    const auto& [min, max] = space.walls;
+    if (high.x - low.x + 2.0 * margin_m > max.right_m - min.right_m ||
+        high.y - low.y + 2.0 * margin_m > max.forward_m - min.forward_m ||
+        high.z - low.z + 2.0 * margin_m > max.up_m - min.up_m)
+        return std::nullopt;
+    return seen_from_home(corners, space,
+                          {.right_m = (min.right_m + max.right_m - low.x - high.x) / 2.0,
+                           .forward_m = (min.forward_m + max.forward_m - low.y - high.y) / 2.0,
+                           .up_m = (min.up_m + max.up_m - low.z - high.z) / 2.0});
+}
+
 NearestWall nearest_wall(const FlightBox& walls, const BoxPoint& at) {
     const std::array<NearestWall, 6> all{{{"right wall", at.right_m - walls.min.right_m},
                                           {"left wall", walls.max.right_m - at.right_m},

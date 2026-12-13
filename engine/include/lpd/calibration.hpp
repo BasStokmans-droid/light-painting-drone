@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
+#include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,11 +16,24 @@
 namespace lpd {
 
 // What a calibration learned: how the sensors see the drone move, in pixels per metre.
+// What a move shows in the pictures of the other directions, in pixels per metre, because a sensor
+// is never exactly level or straight in front. Without correcting for it, a line meant to be level
+// comes out sloping. All zero: not measured.
+struct Leaks {
+    double forward_in_right = 0.0;  // front sensor, x
+    double up_in_right = 0.0;
+    double right_in_up = 0.0;  // front sensor, y
+    double forward_in_up = 0.0;
+    double right_in_forward = 0.0;  // side sensor, x
+    double up_in_forward = 0.0;
+};
+
 struct Calibration {
     AxisScale right;                   // front sensor, x
     AxisScale up;                      // front sensor, y
     std::optional<AxisScale> forward;  // side sensor, x
     std::optional<AxisScale> side_up;  // side sensor, y: a second opinion on the height
+    Leaks leaks;
 };
 
 // As text for a file, one "name value" per line, and back. Nothing if the text is not a
@@ -51,8 +66,11 @@ class Calibrator {
     Calibrator(const CalibrationParams& params, bool with_side);
 
     // Starts at home. Returns false if a sensor it needs can't see the marker.
+    // `before`: the calibration so far, if any. It holds the directions that are not measured yet,
+    // so the drone doesn't drift to a wall meanwhile.
     bool start(double now_s, const std::optional<PixelOffset>& front,
-               const std::optional<PixelOffset>& side);
+               const std::optional<PixelOffset>& side,
+               const std::optional<Calibration>& before = std::nullopt);
     HoldCommand update(double now_s, const std::optional<PixelOffset>& front,
                        const std::optional<PixelOffset>& side);
 
@@ -75,6 +93,8 @@ class Calibrator {
         double sign;  // +1 right, up or forward; -1 left, down or backward
     };
 
+    HoldCommand next_command(double now_s, const std::optional<PixelOffset>& front,
+                             const std::optional<PixelOffset>& side);
     void begin_move(double now_s, const PixelOffset& front, const std::optional<PixelOffset>& side);
     bool measure(const PixelOffset& front, const std::optional<PixelOffset>& side);
     // Steers back to home in every direction measured so far (and this one, from its first
@@ -86,6 +106,8 @@ class Calibrator {
     std::optional<double> metres_from_home(Axis axis, const std::optional<PixelOffset>& front,
                                            const std::optional<PixelOffset>& side) const;
     void finish();
+    // Both pictures against where the commands took the drone, over the whole flight.
+    Leaks measure_leaks() const;
     void fail(std::string why);
 
     CalibrationParams params_;
@@ -102,7 +124,20 @@ class Calibrator {
     // move, the average after two).
     std::vector<double> samples_[3];
     std::optional<double> scale_[3];
+    std::optional<Calibration> before_;
     std::vector<double> side_up_samples_;
+    // Every round with both markers in view: where the commands so far should have taken the
+    // drone, and what the pictures showed.
+    struct Round {
+        double time_s;
+        std::array<double, 3> flown_m;  // right, up, forward
+        std::array<double, 3> seen_px;  // front x, front y, side x
+    };
+    std::vector<Round> rounds_;
+    std::deque<std::pair<double, HoldCommand>> sent_;  // not yet carried out
+    std::array<double, 3> speed_mps_{};
+    std::array<double, 3> flown_m_{};
+    double last_s_ = 0.0;
     std::optional<Calibration> result_;
     std::string failure_;
 };

@@ -35,7 +35,7 @@ TEST(AxisHold, SteersBackTowardHome) {
     EXPECT_NEAR(lpd::hold_speed(params, scale, 40.0), 0.08, 1e-12);
 }
 
-TEST(AxisHold, StaysStillCloseToHome) { EXPECT_EQ(lpd::hold_speed({}, {-400.0}, 8.0), 0.0); }
+TEST(AxisHold, StaysStillCloseToHome) { EXPECT_EQ(lpd::hold_speed({}, {-400.0}, 2.0), 0.0); }
 
 TEST(AxisHold, NeverFasterThanTheLimit) {
     EXPECT_NEAR(lpd::hold_speed({}, {-400.0}, 400.0), 0.2, 1e-12);

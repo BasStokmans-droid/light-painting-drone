@@ -12,6 +12,7 @@
 #include "lpd/calibration.hpp"
 #include "lpd/flight_box.hpp"
 #include "lpd/home_point.hpp"
+#include "lpd/show.hpp"
 
 namespace lpd {
 
@@ -49,6 +50,16 @@ std::optional<SpaceAroundHome> space_around_home(const std::vector<SpaceCorner>&
                                                  const Calibration& calibration,
                                                  const LedDetection& front_home,
                                                  const LedDetection& side_home);
+
+// Where both sensors would see this point, in metres from home.
+SpaceCorner seen_from_home(const std::vector<SpaceCorner>& corners, const SpaceAroundHome& space,
+                           const BoxPoint& at);
+
+// The home that puts this path in the middle of the space, so it has the most room on every side,
+// as both sensors see it. Nothing if the path, with the margin around it, is bigger than the space.
+std::optional<SpaceCorner> roomiest_home(const std::vector<SpaceCorner>& corners,
+                                         const SpaceAroundHome& space, const Show& path,
+                                         double margin_m);
 
 struct NearestWall {
     const char* name;  // as seen from the front sensor

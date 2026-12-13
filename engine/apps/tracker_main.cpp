@@ -398,6 +398,7 @@ class Flight {
             for (int i = 0; i < 3; ++i) bridge_->virtual_stick(false);  // UDP can lose one
         }
         in_control_ = false;
+        waiting_since_s_.reset();
         std::cout << "Virtual Stick off: the remote steers.\n";
     }
 
@@ -414,36 +415,44 @@ class Flight {
                      "Space hands back to the remote at any moment.\n";
     }
 
-    void start_circle(double now_s, lpd::CirclePlane plane) {
-        const bool flat = plane == lpd::CirclePlane::kHorizontal;
-        if (in_control_ && session_.start_circle(now_s, plane)) {
-            say(std::format("Now circling {}: one lap of 30 cm radius, about 24 s. X stops it.",
-                            flat ? "flat" : "upright"));
-            shown_stage_ = session_.stage();
-            return;
-        }
-        say(in_control_ ? session_.path_end() : "circle not started: not in control");
+    // V and O: a circle.
+    void start_circle(double now_s, lpd::CirclePlane plane, lpd::HomePoint& front_home,
+                      lpd::HomePoint& side_home) {
+        fly(now_s, lpd::circle_as_path({}, plane), "circle", front_home, side_home);
     }
 
-    void stop_path() { session_.stop_path(); }
+    void stop_path() {
+        waiting_since_s_.reset();
+        session_.stop_path();
+    }
 
     // P: flies the path in this file (see lpd::path_from_text), read again at every press so it
     // can be changed between flights.
-    void start_path(double now_s, const std::string& path_file) {
+    void start_path(double now_s, const std::string& path_file, lpd::HomePoint& front_home,
+                    lpd::HomePoint& side_home) {
         std::ifstream file(path_file);
         const std::string text{std::istreambuf_iterator<char>(file), {}};
         const auto path = file ? lpd::path_from_text(text) : std::nullopt;
-        if (!path) {
-            say("path not started: could not read " + path_file);
-            return;
-        }
-        if (in_control_ && session_.start_path(now_s, *path)) {
-            say(std::format("Now flying the path in {}: {:.0f} s. X stops it.", path_file,
-                            path->duration_s()));
-            shown_stage_ = session_.stage();
-            return;
-        }
-        say(in_control_ ? session_.path_end() : "path not started: not in control");
+        if (!path) return tell(now_s, "path not started: could not read " + path_file, false);
+        fly(now_s, *path, "path", front_home, side_home);
+    }
+
+    // The light for this round if the path has colours, or nothing: leave it as it is.
+    std::optional<lpd::Rgbw> path_light() const {
+        if (!path_.has_light()) return std::nullopt;
+        return session_.path_light();
+    }
+
+    // The points of the path being flown, or about to be, as both sensors see them, for the
+    // screen. Empty without a flight space.
+    std::vector<lpd::SpaceCorner> path_seen() const {
+        std::vector<lpd::SpaceCorner> seen;
+        if (!space_ || (!waiting_since_s_ && session_.stage() != lpd::HoldStage::kFollowing))
+            return seen;
+        for (const lpd::Waypoint& point : path_.waypoints)
+            seen.push_back(lpd::seen_from_home(
+                corners_, *space_, {point.position_m.x, point.position_m.y, point.position_m.z}));
+        return seen;
     }
 
     const std::vector<lpd::SpaceCorner>& corners() const { return corners_; }
@@ -545,6 +554,7 @@ class Flight {
                         const std::optional<lpd::LedDetection>& side,
                         const lpd::HomePoint& front_home, const lpd::HomePoint& side_home) {
         session_.clear_box();
+        space_.reset();
         session_.set_place(std::nullopt);
         wall_text_.clear();
         const auto front_at = front_home.position();
@@ -556,14 +566,13 @@ class Flight {
         const auto& front_from = front_at ? front_at : front;
         const auto& side_from = side_at ? side_at : side;
         if (!front_from || !side_from) return;
-        const auto space =
-            lpd::space_around_home(corners_, *session_.calibration(), *front_from, *side_from);
-        if (!space) return;
-        session_.set_box(space->walls);
+        space_ = lpd::space_around_home(corners_, *session_.calibration(), *front_from, *side_from);
+        if (!space_) return;
+        session_.set_box(space_->walls);
         if (!seen) return;
-        const lpd::BoxPoint at = space->from_home(*seen);
+        const lpd::BoxPoint at = space_->from_home(*seen);
         session_.set_place(at);
-        const auto wall = lpd::nearest_wall(space->walls, at);
+        const auto wall = lpd::nearest_wall(space_->walls, at);
         wall_text_ =
             wall.distance_m >= 0.0
                 ? std::format("{:.0f} cm to the {}", 100.0 * wall.distance_m, wall.name)
@@ -599,6 +608,7 @@ class Flight {
         const lpd::HoldCommand command = session_.update(now_s, front, side);
         if (bridge_) bridge_->send_speed(command.right_mps, command.forward_mps, command.up_mps);
         if (session_.stage() != shown_stage_) report_new_stage(now_s);
+        if (waiting_since_s_) start_when_there(now_s);
         return command;
     }
 
@@ -611,6 +621,47 @@ class Flight {
     }
 
   private:
+    // Flies this path from home. With a flight space it first moves home to where the path has the
+    // most room, and starts once the drone is there.
+    void fly(double now_s, const lpd::Show& path, const std::string& name,
+             lpd::HomePoint& front_home, lpd::HomePoint& side_home) {
+        if (!in_control_) return tell(now_s, name + " not started: not in control", false);
+        if (session_.stage() != lpd::HoldStage::kHolding)
+            return tell(now_s, name + " not started: not holding home", false);
+        path_ = path;
+        path_name_ = name;
+        if (space_) {
+            const auto home =
+                lpd::roomiest_home(corners_, *space_, path, lpd::HoldSessionParams{}.box_margin_m);
+            if (!home)
+                return tell(now_s, name + " not started: it is too big for the flight space",
+                            false);
+            front_home.set(home->front);
+            side_home.set(home->side);
+            session_.home_moved();
+            tell(now_s, "flying to where the " + name + " has the most room. X stops it.", true);
+        }
+        waiting_since_s_ = now_s;
+    }
+
+    // The path starts as soon as the drone is at home, and has had a moment to get there.
+    void start_when_there(double now_s) {
+        if (space_ && now_s - *waiting_since_s_ < kSettle_s) return;
+        if (session_.start_path(now_s, path_, path_name_)) {
+            waiting_since_s_.reset();
+            shown_stage_ = session_.stage();
+            tell(now_s,
+                 std::format("Now flying the {}: {:.0f} s. X stops it.", path_name_,
+                             path_.duration_s()),
+                 true);
+        } else if (!space_ || now_s - *waiting_since_s_ > kGetThere_s) {
+            waiting_since_s_.reset();
+            tell(now_s, session_.path_end(), false);
+        }
+    }
+    static constexpr double kSettle_s = 2.0;
+    static constexpr double kGetThere_s = 20.0;
+
     // Prints something that happened, and keeps it for the log.
     void say(const std::string& text) {
         std::cout << text << "\n";
@@ -715,7 +766,11 @@ class Flight {
     std::string box_path_;
     static constexpr double kNoticeTime_s = 15.0;  // how long a result stays on screen
     std::vector<lpd::SpaceCorner> corners_;        // of the flight space, marked with K
-    bool has_space_ = false;                       // all corners marked, with room between them
+    std::optional<lpd::SpaceAroundHome> space_;    // this round's, from home
+    lpd::Show path_;                               // being flown, or waiting for the drone
+    std::string path_name_;
+    std::optional<double> waiting_since_s_;  // on its way to where the path starts
+    bool has_space_ = false;                 // all corners marked, with room between them
     std::string wall_text_;
     bool with_side_ = false;
     std::string events_;  // since the last log row
@@ -1141,6 +1196,19 @@ void draw_spaces(cv::Mat& canvas, const std::vector<lpd::SpaceCorner>& corners, 
     draw_space(canvas({640, 0, 640, 480}), side, filled_in);
 }
 
+// The path in both halves, so you see beforehand where it goes.
+void draw_path(cv::Mat& canvas, const std::vector<lpd::SpaceCorner>& path) {
+    const cv::Scalar colour{120, 230, 120};
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        const auto& [front_a, side_a] = path[i - 1];
+        const auto& [front_b, side_b] = path[i];
+        cv::line(canvas, rift_point(front_a.x_px, front_a.y_px),
+                 rift_point(front_b.x_px, front_b.y_px), colour, 2, cv::LINE_AA);
+        cv::line(canvas, rift_point(side_a.x_px, side_a.y_px) + cv::Point{640, 0},
+                 rift_point(side_b.x_px, side_b.y_px) + cv::Point{640, 0}, colour, 2, cv::LINE_AA);
+    }
+}
+
 // One sensor's half of the window: its status, the marker, home and the offset.
 void draw_rift_panel(cv::Mat& canvas, int left, const RiftView& view, std::string_view label,
                      const std::string& status, bool refused, double now_s) {
@@ -1229,6 +1297,10 @@ int run_rift(const Options& options) {
     // With a side sensor the nudges include forward. Without one ("none", which no serial number
     // contains), only right and up: enough for the upright circle.
     const bool with_side = options.rift_side != "none";
+    std::optional<lpd::UdpLedLink> light;  // --esp: for paths with colours
+    std::optional<lpd::Rgbw> light_color;
+    double light_again_s = 0.0;
+    if (!options.esp.empty()) light.emplace(options.esp, kEspPort);
     std::optional<Flight> flight;
     if (!options.bridge.empty() || options.dry_run)
         flight.emplace(options.bridge, with_side,
@@ -1271,6 +1343,12 @@ int run_rift(const Options& options) {
         if (flight) flight->place_in_space(front_marker, side_marker, front.home, side.home);
         const lpd::HoldCommand command =
             flight ? flight->update(now_s, front_offset, side_offset) : lpd::HoldCommand{};
+        if (const auto color = light && flight ? flight->path_light() : std::nullopt;
+            color && (color != light_color || now_s >= light_again_s)) {
+            light->send(*color);  // and repeated: UDP can lose one
+            light_color = color;
+            light_again_s = now_s + 0.2;
+        }
         const char* stage = flight && flight->in_control() ? stage_name(flight->stage()) : "remote";
         const std::string label = flight ? flight->stage_label() : "remote";
         const char* front_refused = flight ? flight->refused_front() : nullptr;
@@ -1300,6 +1378,7 @@ int run_rift(const Options& options) {
 
         canvas.setTo(cv::Scalar{20, 20, 20});
         if (flight) draw_spaces(canvas, flight->corners(), flight->has_space());
+        if (flight) draw_path(canvas, flight->path_seen());
         draw_rift_panel(canvas, 0, front, "front", front_status, front_refused, now_s);
         draw_rift_panel(canvas, 640, side, "side", side_status, side_refused, now_s);
         if (flight) {
@@ -1345,9 +1424,9 @@ int run_rift(const Options& options) {
                           << (with_side ? "both sensors" : "the front sensor") << ".\n";
         }
         if ((key == 'v' || key == 'V') && flight)
-            flight->start_circle(now_s, lpd::CirclePlane::kVertical);
+            flight->start_circle(now_s, lpd::CirclePlane::kVertical, front.home, side.home);
         if ((key == 'o' || key == 'O') && flight)
-            flight->start_circle(now_s, lpd::CirclePlane::kHorizontal);
+            flight->start_circle(now_s, lpd::CirclePlane::kHorizontal, front.home, side.home);
         if ((key == 'x' || key == 'X') && flight) flight->stop_path();
         if (key > 0) live_view_keys += static_cast<char>(key);
         for (const char pressed : live_view_keys) {
@@ -1361,7 +1440,7 @@ int run_rift(const Options& options) {
             if (options.path.empty())
                 std::cout << "To fly a path: start with --path FILE (see paths/square.txt).\n";
             else
-                flight->start_path(now_s, options.path);
+                flight->start_path(now_s, options.path, front.home, side.home);
         }
     }
     std::cout << "rift_view had the marker in " << front.usable_count << " of " << rounds

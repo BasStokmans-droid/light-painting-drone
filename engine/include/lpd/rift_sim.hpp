@@ -40,6 +40,9 @@ struct RiftSimParams {
     double front_up_px_per_m = 318.2;
     double side_forward_px_per_m = 289.3;
     double side_up_px_per_m = 266.8;
+    // These sensors instead of the ones above: a copy of a real room (see real_room.hpp).
+    std::optional<SimCamera> front_camera;
+    std::optional<SimCamera> side_camera;
     double noise_px = 0.8;                   // measured while holding: 0.77 px frame to frame
     double front_losses_per_s = 1.0 / 30.0;  // how often a sensor loses the marker
     double side_losses_per_s = 1.0 / 90.0;

@@ -20,6 +20,8 @@ RiftSim::RiftSim(const RiftSimParams& params)
                            .image_down = {0.0, 0.0, -1.0},
                            .fx_px = params.side_forward_px_per_m * ds,
                            .fy_px = params.side_up_px_per_m * ds};
+    if (params.front_camera) front_sensor_.camera = *params.front_camera;
+    if (params.side_camera) side_sensor_.camera = *params.side_camera;
     front_sensor_.losses_per_s = params.front_losses_per_s;
     side_sensor_.losses_per_s = params.side_losses_per_s;
     for (Sensor* sensor : {&front_sensor_, &side_sensor_})

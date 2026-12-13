@@ -1,7 +1,10 @@
 #include "lpd/hold_session.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
+
+#include "lpd/flight_space.hpp"
 
 namespace lpd {
 
@@ -36,11 +39,12 @@ void HoldSession::home_moved() {
     front_guard_.reset();
     side_guard_.reset();
     last_trusted_ = {};
+    last_place_m_ = {};
 }
 
 bool HoldSession::start_calibration(double now_s, const std::optional<PixelOffset>& front,
                                     const std::optional<PixelOffset>& side) {
-    if (!calibrator_.start(now_s, front, side)) return false;
+    if (!calibrator_.start(now_s, front, side, calibration_)) return false;
     stage_ = HoldStage::kCalibrating;
     return true;
 }
@@ -77,11 +81,19 @@ std::string HoldSession::path_refusal(const Show& path, bool needs_side) const {
                                100.0 * speed_mps, from.time_s, 100.0 * params_.path_max_mps);
     }
     // The path is straight between its points, so it stays inside the box if they all do.
-    if (box_)
-        for (const Waypoint& point : path.waypoints)
-            if (!box_->contains({point.position_m.x, point.position_m.y, point.position_m.z},
-                                params_.box_margin_m))
-                return "it does not fit in the flight box";
+    if (box_) {
+        NearestWall worst{.name = "", .distance_m = params_.box_margin_m};
+        for (const Waypoint& point : path.waypoints) {
+            const NearestWall wall =
+                nearest_wall(*box_, {point.position_m.x, point.position_m.y, point.position_m.z});
+            if (wall.distance_m < worst.distance_m) worst = wall;
+        }
+        if (worst.distance_m < params_.box_margin_m)
+            return std::format(
+                "home is {:.0f} cm too close to the {} for it",
+                std::max(1.0, std::round(100.0 * (params_.box_margin_m - worst.distance_m))),
+                worst.name);
+    }
     return {};
 }
 
@@ -104,16 +116,27 @@ bool HoldSession::start_path(double now_s, const Show& path, std::string name) {
     path_end_.clear();
     path_start_s_ = path_last_s_ = front_seen_s_ = side_seen_s_ = now_s;
     stage_ = HoldStage::kFollowing;
+    path_light_ = kLedOff;
     return true;
+}
+
+bool HoldSession::placed() const {
+    return box_ && place_ && nearest_wall(*box_, *place_).distance_m > -params_.beyond_walls_m;
 }
 
 HoldCommand HoldSession::keep_in_box(HoldCommand command, const Trusted& seen) const {
     if (!box_ || !calibration_) return command;
-    const double margin_m = params_.box_margin_m;
-    // At or past the edge on one side: no more speed that way. Speed back in stays.
-    const auto limit = [margin_m](double& speed_mps, double at_m, double low_m, double high_m) {
-        if (at_m <= low_m + margin_m && speed_mps < 0.0) speed_mps = 0.0;
-        if (at_m >= high_m - margin_m && speed_mps > 0.0) speed_mps = 0.0;
+    // Only push when both sensors are trusted and agree on the place.
+    const double push_per_s = placed() && seen.front && seen.side ? params_.push_back_per_s : 0.0;
+    const auto limit = [&](double& speed_mps, double at_m, double low_m, double high_m) {
+        const double too_low_m = low_m + params_.box_margin_m - at_m;
+        const double too_high_m = at_m - (high_m - params_.box_margin_m);
+        const auto push = [&](double too_close_m) {
+            return std::min(push_per_s * too_close_m, params_.push_back_max_mps);
+        };
+        // A speed that is already faster back in stays.
+        if (too_low_m >= 0.0) speed_mps = std::max(speed_mps, push(too_low_m));
+        if (too_high_m >= 0.0) speed_mps = std::min(speed_mps, -push(too_high_m));
     };
     std::optional<BoxPoint> at = place_;
     if (!at) {
@@ -210,19 +233,20 @@ HoldSession::Trusted HoldSession::trust(double now_s, const std::optional<PixelO
     const Calibration& calibration = *calibration_;
     Trusted seen = check_jumps(now_s, see(front, side));
 
+    // The fence around home is for when the walls are unknown.
     double right_m = 0.0;
     double forward_m = 0.0;
     if (seen.front) {
         right_m = seen.front->x_px / calibration.right.px_per_m;
         const double up_m = seen.front->y_px / calibration.up.px_per_m;
-        if (std::hypot(right_m, up_m) > params_.fence_m)
+        if (!placed() && std::hypot(right_m, up_m) > params_.fence_m)
             refuse(seen.front, front_trust_, SensorTrust::kOutsideFence,
                    std::format("front sensor sees it {:.0f} cm from home: not trusted",
                                100.0 * std::hypot(right_m, up_m)));
     }
     if (seen.side && calibration.forward) {
         forward_m = seen.side->x_px / calibration.forward->px_per_m;
-        if (std::abs(forward_m) > params_.fence_m)
+        if (!placed() && std::abs(forward_m) > params_.fence_m)
             refuse(seen.side, side_trust_, SensorTrust::kOutsideFence,
                    std::format("side sensor sees it {:.0f} cm from home: not trusted",
                                100.0 * std::abs(forward_m)));
@@ -245,7 +269,40 @@ HoldSession::Trusted HoldSession::trust(double now_s, const std::optional<PixelO
 
     // Only what passed every check becomes the place the next frame is compared with.
     remember(now_s, seen);
+    seen = straighten(seen);
     last_trusted_ = seen;
+    return seen;
+}
+
+HoldSession::Trusted HoldSession::straighten(Trusted seen) {
+    const Calibration& calibration = *calibration_;
+    if (!calibration.forward) return seen;
+    const Leaks& leaks = calibration.leaks;
+    const double right_px = calibration.right.px_per_m;
+    const double up_px = calibration.up.px_per_m;
+    const double forward_px = calibration.forward->px_per_m;
+    // The leaks are much smaller than the scales, so a few rounds of correcting each direction
+    // for the others settle on the answer.
+    Vec3 at = last_place_m_;
+    for (int i = 0; i < 12; ++i) {
+        const Vec3 was = at;
+        if (seen.front) {
+            at.x = (seen.front->x_px - leaks.forward_in_right * was.y - leaks.up_in_right * was.z) /
+                   right_px;
+            at.z = (seen.front->y_px - leaks.right_in_up * was.x - leaks.forward_in_up * was.y) /
+                   up_px;
+        }
+        if (seen.side)
+            at.y =
+                (seen.side->x_px - leaks.right_in_forward * was.x - leaks.up_in_forward * was.z) /
+                forward_px;
+    }
+    last_place_m_ = at;
+    if (seen.front) {
+        seen.front->x_px = at.x * right_px;
+        seen.front->y_px = at.z * up_px;
+    }
+    if (seen.side) seen.side->x_px = at.y * forward_px;
     return seen;
 }
 
@@ -261,6 +318,20 @@ HoldCommand HoldSession::hold(const Trusted& seen) const {
     if (calibration.forward && seen.side)
         command.forward_mps = hold_speed(params_.hold, *calibration.forward, seen.side->x_px);
     return command;
+}
+
+double HoldSession::path_pace(const ShowSample& point, const Trusted& seen) const {
+    Vec3 off_m;
+    if (seen.front) {
+        off_m.x = seen.front->x_px / calibration_->right.px_per_m - point.position_m.x;
+        off_m.z = seen.front->y_px / calibration_->up.px_per_m - point.position_m.z;
+    }
+    if (seen.side && calibration_->forward)
+        off_m.y = seen.side->x_px / calibration_->forward->px_per_m - point.position_m.y;
+    const double late =
+        (length(off_m) - params_.on_path_m) / (params_.wait_path_m - params_.on_path_m);
+    // Never quite still: a steady wind can keep the drone a little off for good.
+    return std::clamp(1.0 - late, 0.1, 1.0);
 }
 
 HoldCommand HoldSession::follow(double now_s, const Trusted& seen) {
@@ -286,14 +357,19 @@ HoldCommand HoldSession::follow(double now_s, const Trusted& seen) {
     // Gone longer than a short loss: the path waits (its clock stands still) and the drone
     // stays where it is, until the marker is back.
     const bool paused = front_gone_s > params_.coast_s || side_gone_s > params_.coast_s;
-    if (paused) path_start_s_ += dt_s;
+    // How fast the path runs now: 1 is as planned, 0 stands still.
+    const double pace = paused ? 0.0 : path_pace(sample(path_, now_s - path_start_s_), seen);
+    // After a gap in the rounds only a moment counts as waiting: where the drone is now says
+    // nothing about the rest.
+    path_start_s_ += paused ? dt_s : std::min(dt_s, 0.1) * (1.0 - pace);
     const double time_s = now_s - path_start_s_;
     if (time_s >= path_.duration_s()) {
         end_path(path_name_ + " done");
         return hold(seen);
     }
     const ShowSample point = sample(path_, time_s);
-    const Vec3 speed_mps = paused ? Vec3{} : point.velocity_mps;
+    const Vec3 speed_mps = point.velocity_mps * pace;
+    path_light_ = paused ? kLedOff : sample(path_, time_s - params_.light_delay_s).color;
     // Each direction follows the moving point on its own sensor. A sensor briefly lost: its
     // directions fly the point's own speed, without a correction, until it is back.
     const Calibration& calibration = *calibration_;
