@@ -5,6 +5,7 @@
 //   lpd_shape_path tree  > paths/tree.txt    a spiral up to a star, with coloured lights in it
 //   lpd_shape_path rings > paths/rings.txt   three rings through each other, like a globe
 //   lpd_shape_path knot  > paths/knot.txt    one line knotted through itself, in all colours
+//   lpd_shape_path butterfly > paths/butterfly.txt   four wings in a V, left and right the same
 
 #include <algorithm>
 #include <array>
@@ -115,6 +116,74 @@ void knot(Pen& pen) {
         pen.go(at(i), kDraw_mps, rainbow(static_cast<double>(i) / kSteps));
 }
 
+// A place on a butterfly laid flat: how far out from the body, and how far toward the head.
+struct Flat {
+    double out = 0.0;
+    double ahead = 0.0;
+};
+
+// A smooth curve from a to d that leaves toward b and arrives from c (a Bezier curve).
+Flat curve(const std::array<Flat, 4>& p, double t) {
+    const double u = 1.0 - t;
+    const std::array<double, 4> share{u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t};
+    Flat at;
+    for (std::size_t i = 0; i < 4; ++i) {
+        at.out += share[i] * p[i].out;
+        at.ahead += share[i] * p[i].ahead;
+    }
+    return at;
+}
+
+// It hangs tilted, its back toward a viewer who looks down on it, with the wings raised in a V. And
+// turned to the side: seen straight on, the V does not show and it looks flat.
+void butterfly(Pen& pen) {
+    constexpr double kTilt = kTurn * 35.0 / 360.0;
+    constexpr double kRaised = kTurn * 45.0 / 360.0;
+    constexpr double kTurned = kTurn * 30.0 / 360.0;
+    const auto in_room = [&](const Flat& at, double side) {
+        const double raised = at.out * std::sin(kRaised);
+        const double across = side * at.out * std::cos(kRaised);
+        const double nearer = raised * std::sin(kTilt) - at.ahead * std::cos(kTilt);
+        return lpd::Vec3{across * std::cos(kTurned) - nearer * std::sin(kTurned),
+                         across * std::sin(kTurned) + nearer * std::cos(kTurned),
+                         raised * std::cos(kTilt) + at.ahead * std::sin(kTilt)};
+    };
+    // Every wing in two curves: from the body to its far end, and back.
+    using Wing = std::array<std::array<Flat, 4>, 2>;
+    constexpr Wing kFront{{{{{0.0, 0.03}, {0.12, 0.42}, {0.52, 0.56}, {0.52, 0.28}}},
+                           {{{0.52, 0.28}, {0.52, 0.06}, {0.22, 0.0}, {0.0, 0.0}}}}};
+    constexpr Wing kBack{{{{{0.0, 0.0}, {0.22, 0.0}, {0.42, -0.06}, {0.40, -0.24}}},
+                          {{{0.40, -0.24}, {0.38, -0.46}, {0.10, -0.40}, {0.0, -0.03}}}}};
+    constexpr int kSteps = 16;  // per curve
+    const auto wing = [&](const Wing& shape, double side, bool backward, double hue, double hues) {
+        for (int i = 1; i <= 2 * kSteps; ++i) {
+            const int k = backward ? 2 * kSteps - i : i;
+            const std::size_t part = k < kSteps ? 0 : 1;
+            const double t = static_cast<double>(k) / kSteps - static_cast<double>(part);
+            pen.go(in_room(curve(shape[part], t), side), kDraw_mps,
+                   rainbow(hue + hues * k / (2.0 * kSteps)));
+        }
+    };
+
+    // The body from tail to head, and the feelers.
+    constexpr lpd::Rgbw kBody{.r = 120, .g = 60, .w = 255};
+    constexpr Flat kTail{0.0, -0.20};
+    constexpr Flat kHead{0.0, 0.16};
+    constexpr std::array<Flat, 4> kFeeler{{kHead, {0.02, 0.26}, {0.06, 0.34}, {0.16, 0.38}}};
+    start_line(pen, in_room(kTail, 1.0));
+    pen.go(in_room(kHead, 1.0), kDraw_mps, kBody);
+    for (int i = 1; i <= 6; ++i) pen.go(in_room(curve(kFeeler, i / 6.0), 1.0), kDraw_mps, kBody);
+    start_line(pen, in_room(kFeeler[3], -1.0));
+    for (int i = 5; i >= 0; --i) pen.go(in_room(curve(kFeeler, i / 6.0), -1.0), kDraw_mps, kBody);
+
+    // All wings in one line, crossing the body from side to side, so there is no sharp corner.
+    start_line(pen, in_room(kFront[0][0], 1.0));
+    wing(kFront, 1.0, false, 0.80, 0.40);  // purple, red, orange, yellow
+    wing(kFront, -1.0, true, 0.80, 0.40);
+    wing(kBack, 1.0, true, 0.33, 0.33);  // green, light blue, blue
+    wing(kBack, -1.0, false, 0.33, 0.33);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -126,8 +195,10 @@ int main(int argc, char** argv) {
         rings(pen);
     else if (shape == "knot")
         knot(pen);
+    else if (shape == "butterfly")
+        butterfly(pen);
     if (pen.path().waypoints.empty()) {
-        std::cerr << "Usage: lpd_shape_path tree, rings or knot.\n";
+        std::cerr << "Usage: lpd_shape_path tree, rings, knot or butterfly.\n";
         return 1;
     }
     std::cout << "# " << shape << ", made with lpd_shape_path.\n";

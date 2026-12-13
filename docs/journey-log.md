@@ -809,3 +809,5 @@ through each other, and a knot in all colours. They are mostly round lines, beca
   within 3 cm of a smooth line 95% of the time. The side sensor sees some sideways movement as forward, so that line
   itself can be slightly slanted.
 - By calculation all three fit the marked space. None has been flown yet.
+- Added a butterfly: four wings in one line that crosses the body, so there is no sharp corner. Seen straight on it
+  looked flat in the preview, so it hangs turned 30 degrees with its wings raised 45. Not flown yet either.
