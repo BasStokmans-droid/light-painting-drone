@@ -834,3 +834,13 @@ the other ways.
 - The word is now 45% taller with more room between the letters, and turned 30 degrees, as the space lies at an angle.
   The fox became a whole sitting fox in one line, and narrower on paper to undo the stretching. Neither has flown yet.
 - Open: take the scale from the two sensors instead of from the calibration flight.
+
+**The bigger word flew, and a sea is ready.** The word of 1.82 m flew from start to end in 202 seconds (134 planned);
+neither sensor lost the marker. After taking out the stretching of the calibration, the light was typically 8 cm from
+its line, in real centimetres, and within 16 cm for 90% of the time, mostly sideways.
+
+- That says what can be drawn: nothing small. So the next drawing is made of big round lines, one colour per thing: a
+  jellyfish with three tentacles over a seabed, two cells, seaweed and a fish. About 2 m wide and 1.5 m high, with
+  real depth. With the error of the last flight added on top it can still be recognised. Not flown yet.
+- Looking further ahead while steering was considered. The drone is only 0.1 to 0.2 seconds behind its target, so it
+  would gain little; left for later.

@@ -6,7 +6,8 @@
 //   lpd_shape_path rings > paths/rings.txt   three rings through each other, like a globe
 //   lpd_shape_path knot  > paths/knot.txt    one line knotted through itself, in all colours
 //   lpd_shape_path butterfly > paths/butterfly.txt   four wings in a V, left and right the same
-//   lpd_shape_path fox > paths/fox.txt      a sitting fox from the side, flat, in one line
+//   lpd_shape_path sea > paths/sea.txt      a jellyfish over a seabed, with cells, seaweed and a
+//   fish lpd_shape_path fox > paths/fox.txt      a sitting fox from the side, flat, in one line
 
 #include <algorithm>
 #include <array>
@@ -244,6 +245,100 @@ void fox(Pen& pen) {
     pen.wait(1.0, kWhite);
 }
 
+// A world that fills the space. One colour per thing, and only round lines, as things in water
+// have: there a wobble looks right. Nothing is small, as the drone was typically 8 cm off its line.
+// The order keeps the dark ways between the things short.
+void sea(Pen& pen) {
+    constexpr double kSmooth_mps = 0.12;  // long round lines can go a little faster
+    const auto at = [](double right, double nearer, double up) {
+        return lpd::Vec3{-right, nearer, up};  // the viewer's right is the drone's left
+    };
+    // Draws where(0) to where(1) in one line.
+    const auto trace = [&](const auto& where, int steps, lpd::Rgbw color, bool goes_on = false) {
+        if (!goes_on) start_line(pen, where(0.0));
+        for (int i = goes_on ? 0 : 1; i <= steps; ++i)
+            pen.go(where(static_cast<double>(i) / steps), kSmooth_mps, color);
+    };
+    constexpr lpd::Rgbw kSeabed{.g = 30, .b = 255};
+    constexpr lpd::Rgbw kWeed{.g = 255};
+    constexpr lpd::Rgbw kCell{.g = 200, .b = 160};
+    constexpr lpd::Rgbw kTentacle{.r = 255, .g = 70};
+    constexpr lpd::Rgbw kJelly{.r = 255, .b = 130};
+    constexpr lpd::Rgbw kFish{.r = 255, .g = 170};
+
+    // The seabed: three times from side to side while it moves away, over hills.
+    trace(
+        [&](double t) {
+            const double right = -0.60 * std::cos(1.5 * kTurn * t);
+            const double nearer = 0.40 - 0.80 * t;
+            return at(right, nearer, -0.50 + 0.07 * std::sin(8.0 * right + 4.0 * nearer));
+        },
+        90, kSeabed);
+    // Seaweed: a spring that grows up from it.
+    trace(
+        [&](double t) {
+            const double wide = 0.07 - 0.03 * t;
+            return at(0.50 + wide * std::cos(3.0 * kTurn * t),
+                      -0.10 + wide * std::sin(3.0 * kTurn * t), -0.42 + 0.48 * t);
+        },
+        48, kWeed);
+    // A cell: two circles through each other, and a bright dot inside.
+    const auto cell = [&](double right, double nearer, double up, double radius) {
+        trace(
+            [&](double t) {
+                return at(right + radius * std::cos(kTurn * t),
+                          nearer + radius * std::sin(kTurn * t), up);
+            },
+            24, kCell);
+        trace(
+            [&](double t) {
+                return at(right + radius * std::cos(kTurn * t), nearer,
+                          up + radius * std::sin(kTurn * t));
+            },
+            24, kCell, true);
+        start_line(pen, at(right, nearer, up));
+        pen.wait(1.0, kCell);
+    };
+    cell(0.45, -0.25, 0.27, 0.15);
+
+    // The jellyfish: three tentacles, up, down and up, and from there round and round to its top.
+    constexpr double kMiddle_m = 0.04;
+    constexpr double kRim_m = 0.28;
+    constexpr double kRimUp_m = 0.14;
+    for (int i = 0; i < 3; ++i) {
+        const double angle = kTurn * (0.75 + i / 3.0);
+        trace(
+            [&](double t) {
+                const double down = i % 2 == 0 ? 1.0 - t : t;
+                const double out =
+                    kRim_m * (1.0 - 0.45 * down) + 0.05 * std::sin(1.5 * kTurn * down);
+                const double turned = angle + 0.5 * down;
+                return at(kMiddle_m + out * std::cos(turned), out * std::sin(turned),
+                          kRimUp_m - 0.46 * down);
+            },
+            24, kTentacle);
+    }
+    trace(
+        [&](double t) {
+            constexpr double kTurns = 3.2;  // the first one is the rim
+            const double angle = kTurn * (0.75 + 2.0 / 3.0 + kTurns * t);
+            const double rise = kTurn / 4.0 * std::max(0.0, (kTurns * t - 1.0) / (kTurns - 1.0));
+            return at(kMiddle_m + kRim_m * std::cos(rise) * std::cos(angle),
+                      kRim_m * std::cos(rise) * std::sin(angle), kRimUp_m + 0.28 * std::sin(rise));
+        },
+        96, kJelly, true);
+    cell(-0.46, -0.22, 0.30, 0.14);
+    // The fish: a curve that crosses itself where the tail begins.
+    trace(
+        [&](double t) {
+            const double angle = kTurn * (t + 0.5);
+            const double sine = std::sin(angle);
+            return at(-0.37 + 0.22 * (std::cos(angle) - sine * sine * std::sqrt(0.5)), 0.28,
+                      -0.14 + 0.22 * std::cos(angle) * sine);
+        },
+        32, kFish);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -259,8 +354,10 @@ int main(int argc, char** argv) {
         butterfly(pen);
     else if (shape == "fox")
         fox(pen);
+    else if (shape == "sea")
+        sea(pen);
     if (pen.path().waypoints.empty()) {
-        std::cerr << "Usage: lpd_shape_path tree, rings, knot, butterfly or fox.\n";
+        std::cerr << "Usage: lpd_shape_path tree, rings, knot, butterfly, fox or sea.\n";
         return 1;
     }
     std::cout << "# " << shape << ", made with lpd_shape_path.\n";
