@@ -34,7 +34,7 @@
 // corners, first the four low ones, then the four high ones; the screen says which. The space is
 // then drawn in both sensors. It is kept as the sensors see it, so it stays in place when home or
 // the calibration changes, but not when a sensor is moved. From then on it never steers closer than
-// 15 cm to the space's edges, and a circle that would not fit does not start. It never steers on a
+// 10 cm to the space's edges, and a circle that would not fit does not start. It never steers on a
 // marker that jumped farther than the drone can move, that is more than 80 cm from home, or whose
 // height the two sensors disagree on: those directions hover.
 //

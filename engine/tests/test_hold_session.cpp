@@ -353,26 +353,26 @@ TEST(HoldSession, FliesBothCirclesInTheSimulatedRoom) {
 }
 
 TEST(HoldSession, ACircleThatDoesNotFitTheFlightBoxDoesNotStart) {
-    // The upright circle reaches 60 cm left of home: with 15 cm to spare, it needs 75 cm.
+    // The upright circle reaches 60 cm left of home: with 10 cm to spare, it needs 70 cm.
     auto session = holding();
     session.set_box({{-0.5, -1.0, -1.0}, {1.0, 1.0, 1.0}});
     EXPECT_FALSE(start_at_home(session, 10.0, lpd::CirclePlane::kVertical));
     EXPECT_EQ(session.path_end(),
-              "circle not started: home is 25 cm too close to the right wall for it");
+              "circle not started: home is 20 cm too close to the right wall for it");
     session.set_box({{-0.8, -1.0, -1.0}, {1.0, 1.0, 1.0}});
     EXPECT_TRUE(start_at_home(session, 20.0, lpd::CirclePlane::kVertical));
 }
 
 TEST(HoldSession, NeverSteersTowardsAFlightBoxEdge) {
     // Halfway a line to the left the point moves on. At 26 cm left of home the drone would
-    // follow it, but with the box's left edge at 40 cm it is within 15 cm of it: no more left.
+    // follow it, but with the box's left edge at 35 cm it is within 10 cm of it: no more left.
     const lpd::PixelOffset at_26cm_left{52.0, 0.0};
     auto free = holding();
     fly_left(free, 10.0);
     EXPECT_LT(free.update(14.5, at_26cm_left, lpd::PixelOffset{}).right_mps, 0.0);
     auto boxed = holding();
     fly_left(boxed, 10.0);
-    boxed.set_box({{-0.4, -1.0, -1.0}, {1.0, 1.0, 1.0}});
+    boxed.set_box({{-0.35, -1.0, -1.0}, {1.0, 1.0, 1.0}});
     EXPECT_EQ(boxed.update(14.5, at_26cm_left, lpd::PixelOffset{}).right_mps, 0.0);
 }
 
@@ -424,10 +424,10 @@ TEST(PathText, ReadsPointsAndSkipsNotes) {
 }
 
 TEST(HoldSession, TheCalibrationStaysInsideTheFlightBox) {
-    // The first calibration move goes right; the box's right edge is 10 cm from home, within
-    // the 15 cm margin already: no speed right.
+    // The first calibration move goes right; the box's right edge is 8 cm from home, within
+    // the 10 cm margin already: no speed right.
     auto session = holding();
-    session.set_box({{-1.0, -1.0, -1.0}, {0.1, 1.0, 1.0}});
+    session.set_box({{-1.0, -1.0, -1.0}, {0.08, 1.0, 1.0}});
     ASSERT_TRUE(session.start_calibration(0.0, lpd::PixelOffset{}, lpd::PixelOffset{}));
     EXPECT_EQ(session.update(0.1, lpd::PixelOffset{}, lpd::PixelOffset{}).right_mps, 0.0);
     // A move cut short would measure a wrong scale, so it stops and keeps the old calibration.
@@ -438,11 +438,11 @@ TEST(HoldSession, TheCalibrationStaysInsideTheFlightBox) {
 
 TEST(HoldSession, BelievesWhereBothSensorsTogetherPutTheDrone) {
     // 26 cm left of home by the front picture alone, which would be too close to the wall, but
-    // both sensors together say the wall is still 40 cm away: it may steer on.
+    // both sensors together say the wall is still 35 cm away: it may steer on.
     const lpd::PixelOffset at_26cm_left{52.0, 0.0};
     auto session = holding();
     fly_left(session, 10.0);
-    session.set_box({{-0.4, -1.0, -1.0}, {1.0, 1.0, 1.0}});
+    session.set_box({{-0.35, -1.0, -1.0}, {1.0, 1.0, 1.0}});
     session.set_place(lpd::BoxPoint{});
     EXPECT_LT(session.update(14.5, at_26cm_left, lpd::PixelOffset{}).right_mps, 0.0);
 }
@@ -455,8 +455,8 @@ TEST(HoldSession, PushesBackInFromBeyondAWall) {
         session.set_place(place);
         return session.update(now_s, lpd::PixelOffset{}, lpd::PixelOffset{}).right_mps;
     };
-    EXPECT_NEAR(right_at(10.1, {1.1, 0.0, 0.0}), -0.15, 1e-9);  // past the wall: back, at most
-    EXPECT_NEAR(right_at(10.2, {-1.1, 0.0, 0.0}), 0.15, 1e-9);  // and from the other side
+    EXPECT_NEAR(right_at(10.1, {1.2, 0.0, 0.0}), -0.15, 1e-9);  // past the wall: back, at most
+    EXPECT_NEAR(right_at(10.2, {-1.2, 0.0, 0.0}), 0.15, 1e-9);  // and from the other side
     EXPECT_NEAR(right_at(10.3, {5.0, 0.0, 0.0}), 0.0, 1e-3);    // that far outside isn't the drone
 }
 

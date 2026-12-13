@@ -60,8 +60,9 @@ struct HoldSessionParams {
     // at home itself: a drone left hovering elsewhere would fly it in the wrong place.
     double start_radius_m = 0.10;
     // With a flight box: never steer closer to its edges than this, and only start a path that
-    // stays this far inside. Room for the drone's own size and for overshooting.
-    double box_margin_m = 0.15;
+    // stays this far inside. The corners are marked by flying the drone into them, so the real wall
+    // is at least half a drone farther away.
+    double box_margin_m = 0.10;
     // The drone flies about this far behind the path, so the light follows that much later too.
     double light_delay_s = 0.4;
     // The path waits for the drone: up to the first distance from the path's point it runs at full

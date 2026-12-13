@@ -647,6 +647,9 @@ measured, and ended 6 cm from the front wall. Directions that are not measured y
 calibration. With 2 cm/s of drift the calibration itself is still refused. The distance to a wall on the screen can
 be up to 16 cm too large far from the walls, and was at most 11 cm too large within 35 cm of one.
 
+Later that day the distance kept from the walls went from 15 to 10 cm, to leave more room for a picture. It counts
+from the marked corners, where the drone itself has been, so the real wall is at least half a drone farther away.
+
 ## 2026-12-13: writing a word in the air (simulation only)
 
 The first simulated word came out readable but sloping by 8.5°. The front sensor is rolled a little, so a move to the
@@ -658,7 +661,7 @@ it goes off, the drone has to find the start of the next line again. The letters
 E goes from top right to the left, down and to the right in one line, and only then the middle bar.
 
 - **Broken lines.** The light went on 25 times where 22 were planned, once in the corner of the E. The path was fine:
-  a sensor had lost the marker for more than a second, and then the path pauses in the dark. The real front sensor
+  a sensor had lost the marker for more than a second, and then the path paused in the dark. The light now stays on while the drone waits in place. The real front sensor
   does that more often than the simulated one: 7 times in 175 s on 12 December.
 - **The path now waits for the drone.** It used to run on the clock, with the drone about half a second behind. Now it
   slows down from 2 cm off the line and almost stands still from 8 cm. Over 40 gusty flights that helped only a

@@ -369,7 +369,8 @@ HoldCommand HoldSession::follow(double now_s, const Trusted& seen) {
     }
     const ShowSample point = sample(path_, time_s);
     const Vec3 speed_mps = point.velocity_mps * pace;
-    path_light_ = paused ? kLedOff : sample(path_, time_s - params_.light_delay_s).color;
+    // Also while the path pauses: the drone stays there, so the line stays whole.
+    path_light_ = sample(path_, time_s - params_.light_delay_s).color;
     // Each direction follows the moving point on its own sensor. A sensor briefly lost: its
     // directions fly the point's own speed, without a correction, until it is back.
     const Calibration& calibration = *calibration_;
