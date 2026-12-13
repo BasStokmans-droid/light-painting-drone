@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Live simulated room</title>
+  </head>
+  <body>
+    <main class="live">
+      <canvas id="scene" aria-label="The simulated room, live"></canvas>
+      <header class="live-bar">
+        <p class="source">Simulation</p>
+        <output id="status" aria-live="polite">Waiting for lpd_room_sim</output>
+        <div class="segmented" role="group" aria-label="View">
+          <button type="button" data-view="front" aria-pressed="true">Front</button>
+          <button type="button" data-view="corner" aria-pressed="false">Corner</button>
+          <button type="button" data-view="top" aria-pressed="false">Top</button>
+        </div>
+        <button type="button" id="photo" aria-pressed="false">Photo</button>
+        <button type="button" class="quiet" id="clear">Clear light</button>
+      </header>
+    </main>
+    <script type="module" src="/src/live.ts"></script>
+  </body>
+</html>
