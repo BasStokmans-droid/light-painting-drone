@@ -395,8 +395,10 @@ double HoldSession::path_pace(const ShowSample& point, const Trusted& seen) cons
     if (seen.up_m) off_m.z = *seen.up_m - point.position_m.z;
     if (seen.side && calibration_->forward)
         off_m.y = seen.side->x_px / calibration_->forward->px_per_m - point.position_m.y;
-    const double late =
-        (length(off_m) - params_.on_path_m) / (params_.wait_path_m - params_.on_path_m);
+    const bool lit = !point.color.is_off();
+    const double on_path_m = lit ? params_.lit_on_path_m : params_.on_path_m;
+    const double wait_path_m = lit ? params_.lit_wait_path_m : params_.wait_path_m;
+    const double late = (length(off_m) - on_path_m) / (wait_path_m - on_path_m);
     // Never quite still: a steady wind can keep the drone a little off for good.
     return std::clamp(1.0 - late, 0.1, 1.0);
 }

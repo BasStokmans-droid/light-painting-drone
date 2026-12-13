@@ -844,3 +844,17 @@ its line, in real centimetres, and within 16 cm for 90% of the time, mostly side
   real depth. With the error of the last flight added on top it can still be recognised. Not flown yet.
 - Looking further ahead while steering was considered. The drone is only 0.1 to 0.2 seconds behind its target, so it
   would gain little; left for later.
+
+**Why the lines shake: the waiting (calculated, not flown yet).** The path waits for the drone as soon as that is 2 cm
+behind, so during the word it ran between 22% and 98% of its speed: stop and go.
+
+- Checked by flying the same paths again in a calculation, with the drift and bumps of the three real flights. It
+  predicts 202 seconds and 1.2 to 1.4 cm of shaking for the word; really it was 202 seconds and 1.3 cm. The first version
+  had up and forward swapped and gave 446 seconds. Comparing it with the real flight showed the mistake.
+- With the light on, the path now waits from 6 cm and almost stops at 20 cm. That halves the shaking, with the drone
+  hardly farther from its line. In the dark it waits as before, so a line still starts in the right place.
+- Correcting more softly does not help: just as much shaking, and farther off. Sending only the commands of the shape
+  does not work either: typically 15 to 21 cm off after 5 seconds, and 25 to 31 cm after 10.
+- The guard that keeps the drone away from the walls is the same.
+- The front sensor stopped sending pictures (0 per second) after two hours; starting its program again helped, at the
+  second try.

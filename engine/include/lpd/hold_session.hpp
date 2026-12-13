@@ -82,6 +82,11 @@ struct HoldSessionParams {
     // speed, then slower, and from the second on it almost stands still until the drone is back.
     double on_path_m = 0.02;
     double wait_path_m = 0.08;
+    // The same while the light draws. Wider, because waiting makes the line shake: on 2026-12-14 a
+    // word ran between 22% and 98% of its speed. With the drift of three real flights calculated
+    // again, this halved the shaking (not flown yet).
+    double lit_on_path_m = 0.06;
+    double lit_wait_path_m = 0.20;
     // Closer to a wall than that, the drone is pushed back in: this many m/s per metre too close,
     // up to the maximum. Gentle, because the drone reacts about half a second late.
     double push_back_per_s = 0.6;

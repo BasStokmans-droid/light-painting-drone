@@ -155,6 +155,25 @@ TEST(HoldSession, FollowsAFlatCircleWithTheSideSensor) {
     EXPECT_EQ(command.up_mps, 0.0);
 }
 
+TEST(HoldSession, ALitLineHardlyWaitsForTheDrone) {
+    // 10 s to the left while the drone stays 6 cm behind the point: that is steady enough to draw,
+    // but in the dark the path waits until the drone is back.
+    const auto seconds_for = [](const char* path) {
+        auto session = holding();
+        session.update(10.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+        EXPECT_TRUE(session.start_path(10.0, *lpd::path_from_text(path)));
+        double now_s = 10.0;
+        while (session.stage() == lpd::HoldStage::kFollowing && now_s < 100.0) {
+            now_s += 0.03;
+            const double left_m = std::max(0.0, 0.06 * session.path_time_s() - 0.055);
+            session.update(now_s, lpd::PixelOffset{200.0 * left_m, 0.0}, lpd::PixelOffset{});
+        }
+        return now_s - 10.0;
+    };
+    EXPECT_NEAR(seconds_for("0 0 0 0 0 0 0 255\n10 -0.6 0 0 0 0 0 255\n"), 10.0, 0.2);
+    EXPECT_GT(seconds_for("0 0 0 0\n10 -0.6 0 0\n"), 15.0);
+}
+
 TEST(HoldSession, LosingTheMarkerForLongStopsTheCircle) {
     auto session = holding();
     start_at_home(session, 10.0, lpd::CirclePlane::kVertical);

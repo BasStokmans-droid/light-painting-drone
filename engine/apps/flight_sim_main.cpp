@@ -13,7 +13,7 @@
 //   --cal-speed MPS, --cal-move S, --cal-settle S: the calibration flight's moves
 //   --seed N, --side-distance M, --side-height M, --front-distance M: change the simulated room
 //   --real-room                   the copy of the real room, with its crooked sensors
-//   --on-path M, --wait-path M     when a path waits for the drone
+//   --on-path M, --wait-path M     when a path waits for the drone, with the light off
 //   --gain X, --deadband M: how the drone is steered along a path
 //   --drift MPS                   the drone drifts right by itself (minus: left)
 //   --learn X                     how fast the push against the drift is learned (0: never)
