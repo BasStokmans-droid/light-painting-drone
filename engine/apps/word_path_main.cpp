@@ -1,10 +1,12 @@
 // lpd_word_path: writes a word as a path the tracker can fly with P. The light stays on as long as
 // possible, as with a pen: every time it goes off, the drone has to find the start of the next line
 // again. Afterwards short rays around the word, coming out of it toward the viewer. Readable from
-// the front sensor's side, where the photo camera stands.
+// the front sensor, where the photo camera stands, or with --side from the side sensor. The drone
+// faces the front sensor either way.
 //
 //   lpd_word_path RiVET > paths/word.txt
 //   --width M, --height M   the size of all letters together (default 0.85 and 0.32)
+//   --side                  readable from the side sensor
 //   --rays N                how many rays (default 12; 0: none)
 //   --corner S              how long to stop at a sharp corner (default 0.5)
 
@@ -29,9 +31,9 @@ constexpr double kTravel_mps = 0.14;  // dark, between lines
 constexpr double kSettle_s = 1.2;     // dark, at the start of a line: the drone overshoots a turn
 constexpr double kGap = 0.35;         // between letters, in letter widths
 // In letter heights:
-constexpr double kRayGap = 0.22;    // from the word to the rays
-constexpr double kRay = 0.31;       // how long a ray is
-constexpr double kRayDepth = 0.31;  // and how far its end comes toward the viewer
+constexpr double kRayGap = 0.15;    // from the word to the rays
+constexpr double kRay = 0.25;       // how long a ray is
+constexpr double kRayDepth = 0.25;  // and how far its end comes toward the viewer
 constexpr lpd::Rgbw kLetters{.r = 170, .b = 255};
 constexpr lpd::Rgbw kRays{.g = 50, .b = 255};
 
@@ -134,8 +136,12 @@ class Pen {
     lpd::Show path_;
 };
 
-// The viewer stands in front of the drone, so the viewer's right is the drone's left.
-lpd::Vec3 in_room(const Spot& spot, double forward_m = 0.0) { return {-spot.x, forward_m, spot.y}; }
+// The front sensor looks at the drone's nose: the viewer's right is the drone's left. The side
+// sensor looks at its left side: the viewer's right is the drone's back.
+lpd::Vec3 in_room(bool from_side, const Spot& spot, double toward_viewer_m = 0.0) {
+    if (from_side) return {-toward_viewer_m, -spot.x, spot.y};
+    return {-spot.x, toward_viewer_m, spot.y};
+}
 
 }  // namespace
 
@@ -145,6 +151,7 @@ int main(int argc, char** argv) {
     double height_m = 0.32;
     int rays = 12;
     double corner_s = 0.5;
+    bool from_side = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--width" && i + 1 < argc)
@@ -155,6 +162,8 @@ int main(int argc, char** argv) {
             rays = std::atoi(argv[++i]);
         else if (arg == "--corner" && i + 1 < argc)
             corner_s = std::atof(argv[++i]);
+        else if (arg == "--side")
+            from_side = true;
         else
             word = arg;
     }
@@ -167,10 +176,10 @@ int main(int argc, char** argv) {
 
     Pen pen;
     for (const Line& line : lines) {
-        pen.go(in_room(line.front()), kTravel_mps, lpd::kLedOff);
+        pen.go(in_room(from_side, line.front()), kTravel_mps, lpd::kLedOff);
         pen.wait(kSettle_s, lpd::kLedOff);
         for (std::size_t i = 1; i < line.size(); ++i) {
-            pen.go(in_room(line[i]), kDraw_mps, kLetters);
+            pen.go(in_room(from_side, line[i]), kDraw_mps, kLetters);
             if (corner_s > 0.0 && is_corner(line, i)) pen.wait(corner_s, kLetters);
         }
     }
@@ -186,10 +195,10 @@ int main(int argc, char** argv) {
         const double far_m = std::pow(
             std::pow(std::abs(out.x) / wide_m, 4.0) + std::pow(std::abs(out.y) / high_m, 4.0),
             -0.25);
-        const lpd::Vec3 near = in_room({out.x * far_m, out.y * far_m});
-        const lpd::Vec3 end =
-            in_room({out.x * (far_m + kRay * height_m), out.y * (far_m + kRay * height_m)},
-                    kRayDepth * height_m);
+        const lpd::Vec3 near = in_room(from_side, {out.x * far_m, out.y * far_m});
+        const lpd::Vec3 end = in_room(
+            from_side, {out.x * (far_m + kRay * height_m), out.y * (far_m + kRay * height_m)},
+            kRayDepth * height_m);
         const bool outward = i % 2 == 0;
         pen.go(outward ? near : end, kTravel_mps, lpd::kLedOff);
         pen.wait(kSettle_s, lpd::kLedOff);

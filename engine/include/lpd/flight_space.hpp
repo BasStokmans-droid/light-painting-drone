@@ -61,6 +61,15 @@ std::optional<SpaceCorner> roomiest_home(const std::vector<SpaceCorner>& corners
                                          const SpaceAroundHome& space, const Show& path,
                                          double margin_m);
 
+// How many times as big this path can be in this space, with this margin around it. Zero or less:
+// no room at all.
+double times_to_fill(const SpaceAroundHome& space, const Show& path, double margin_m);
+// The path that many times as big, its lines drawn as fast as before.
+Show enlarged(const Show& path, double times);
+
+// What both sensors see of the middle of the space.
+SpaceCorner middle_of(const std::vector<SpaceCorner>& corners);
+
 struct NearestWall {
     const char* name;  // as seen from the front sensor
     double distance_m = 0.0;

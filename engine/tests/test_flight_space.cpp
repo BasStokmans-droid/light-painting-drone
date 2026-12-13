@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <iostream>
 #include <utility>
 #include <vector>
 
@@ -162,8 +163,8 @@ TEST(FlightSpace, CalibratesAndFliesTheSquareNearAWallOfACrookedRoom) {
 
 TEST(FlightSpace, TheCopiedRoomLooksLikeTheRealOne) {
     // Both simulated sensors see the corners where the real ones did.
-    const lpd::RiftSim sim(lpd::real_room());
-    const auto corners_m = lpd::real_room_corners_m();
+    const lpd::RiftSim sim(lpd::room_of_12_dec().sensors());
+    const auto corners_m = lpd::room_of_12_dec().corners_m;
     for (std::size_t i = 0; i < corners_m.size(); ++i) {
         const auto seen = sim.corner_at(corners_m[i]);  // from the middle of the picture
         EXPECT_NEAR(seen.front.x_px + 640.0, kRealRoom[i].front.x_px, 6.0) << "corner " << i + 1;
@@ -193,7 +194,7 @@ TEST(FlightSpace, PutsThePathInTheMiddleOfTheSpace) {
 TEST(FlightSpace, ALevelLineStaysLevelThoughTheSensorsStandCrooked) {
     // In the copy of the real room the front sensor is tilted: without correcting for it, a line
     // of 60 cm to the left ends about 9 cm too high or low.
-    lpd::RiftSimParams room = lpd::real_room();
+    lpd::RiftSimParams room = lpd::room_of_12_dec().sensors();
     room.drone.gust_mps = {};
     room.noise_px = 0.0;
     room.front_losses_per_s = room.side_losses_per_s = 0.0;
@@ -221,4 +222,66 @@ TEST(FlightSpace, ALevelLineStaysLevelThoughTheSensorsStandCrooked) {
     EXPECT_LT(to.x - from.x, -0.45);
     EXPECT_NEAR(to.z, from.z, 0.045);
     EXPECT_NEAR(to.y, from.y, 0.045);
+}
+
+TEST(FlightSpace, FillsTheSpaceWithAPath) {
+    const auto space =
+        lpd::space_around_home(kRealRoom, kRealCalibration, at(614.6, 519.6), at(553.3, 550.0));
+    ASSERT_TRUE(space.has_value());
+    const auto line = *lpd::path_from_text("0 0 0 0\n2 -0.2 0 0\n3 -0.2 0 0\n5 0 0 0\n");
+    const double times = lpd::times_to_fill(*space, line, 0.15);
+    const double wide_m = space->walls.max.right_m - space->walls.min.right_m;
+    EXPECT_NEAR(0.2 * times, wide_m - 0.3, 1e-9);
+    const lpd::Show big = lpd::enlarged(line, times);
+    EXPECT_NEAR(big.waypoints[1].position_m.x, -0.2 * times, 1e-9);
+    // As fast as before, and the second of waiting stays a second.
+    EXPECT_NEAR(big.waypoints[1].time_s, 2.0 * times, 1e-9);
+    EXPECT_NEAR(big.waypoints[2].time_s - big.waypoints[1].time_s, 1.0, 1e-9);
+    EXPECT_TRUE(lpd::roomiest_home(kRealRoom, *space, big, 0.10).has_value());
+}
+
+TEST(FlightSpace, ALineTowardsTheFrontSensorStaysLevel) {
+    // In the room of 13 December, from home at the front and high: a line of 1 m to the back. Close
+    // to the front sensor the height looks bigger. Without correcting for that, and without taking
+    // the calibration along to the new home, the line ends 12 cm or more too high or low.
+    lpd::RiftSimParams room = lpd::room_of_13_dec().sensors();
+    room.start_m = {};
+    room.drone.gust_mps = {};
+    room.noise_px = 0.0;
+    room.front_losses_per_s = room.side_losses_per_s = 0.0;
+    lpd::RiftSim sim(room);
+    lpd::HoldSession session({.with_side = true, .focal_px = 728.1});
+    lpd::PixelOffset front_home;
+    lpd::PixelOffset side_home;
+    const auto from = [](const std::optional<lpd::PixelOffset>& seen,
+                         const lpd::PixelOffset& home) {
+        return lpd::PixelOffset{seen->x_px - home.x_px, seen->y_px - home.y_px};
+    };
+    const auto fly = [&](double seconds, lpd::HoldStage while_in) {
+        for (const double end_s = sim.time_s() + seconds;
+             sim.time_s() < end_s && session.stage() == while_in;)
+            sim.step(session.update(sim.time_s(), from(sim.front(), front_home),
+                                    from(sim.side(), side_home)));
+    };
+    session.take_control();
+    ASSERT_TRUE(session.start_calibration(sim.time_s(), sim.front(), sim.side()));
+    fly(120.0, lpd::HoldStage::kCalibrating);
+    ASSERT_TRUE(session.calibrator().result().has_value()) << session.calibrator().failure();
+    const auto corner = sim.corner_at({0.0, 0.5, 0.35});
+    const auto middle = sim.corner_at({});
+    front_home = {corner.front.x_px - middle.front.x_px, corner.front.y_px - middle.front.y_px};
+    side_home = {corner.side.x_px - middle.side.x_px, corner.side.y_px - middle.side.y_px};
+    session.home_moved(front_home, side_home);
+    fly(15.0, lpd::HoldStage::kHolding);
+    const lpd::Vec3 start = sim.position_m();
+    ASSERT_TRUE(
+        session.start_path(sim.time_s(), *lpd::path_from_text("0 0 0 0\n10 0 -1 0\n30 0 -1 0\n")))
+        << session.path_end();
+    fly(28.0, lpd::HoldStage::kFollowing);
+    const lpd::Vec3 end = sim.position_m();
+    EXPECT_NEAR(end.y - start.y, -1.0, 0.12);
+    EXPECT_NEAR(end.z, start.z, 0.06);
+    EXPECT_NEAR(end.x, start.x, 0.06);
+    std::cout << "moved " << end.x - start.x << " " << end.y - start.y << " " << end.z - start.z
+              << "\n";
 }

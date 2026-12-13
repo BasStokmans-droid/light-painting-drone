@@ -62,6 +62,22 @@ double determinant(const std::array<Place, 3>& m) {
            m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
 }
 
+// The smallest box around a path.
+struct Reach {
+    Vec3 low;
+    Vec3 high;
+};
+Reach reach_of(const Show& path) {
+    Vec3 low = path.waypoints.front().position_m;
+    Vec3 high = low;
+    for (const Waypoint& point : path.waypoints) {
+        const Vec3& at = point.position_m;
+        low = {std::min(low.x, at.x), std::min(low.y, at.y), std::min(low.z, at.z)};
+        high = {std::max(high.x, at.x), std::max(high.y, at.y), std::max(high.z, at.z)};
+    }
+    return {low, high};
+}
+
 struct Fit {
     Place place;
     double misfit_px;
@@ -171,13 +187,7 @@ std::optional<SpaceCorner> roomiest_home(const std::vector<SpaceCorner>& corners
                                          const SpaceAroundHome& space, const Show& path,
                                          double margin_m) {
     if (path.waypoints.empty()) return std::nullopt;
-    Vec3 low = path.waypoints.front().position_m;
-    Vec3 high = low;
-    for (const Waypoint& point : path.waypoints) {
-        const Vec3& at = point.position_m;
-        low = {std::min(low.x, at.x), std::min(low.y, at.y), std::min(low.z, at.z)};
-        high = {std::max(high.x, at.x), std::max(high.y, at.y), std::max(high.z, at.z)};
-    }
+    const auto [low, high] = reach_of(path);
     const auto& [min, max] = space.walls;
     if (high.x - low.x + 2.0 * margin_m > max.right_m - min.right_m ||
         high.y - low.y + 2.0 * margin_m > max.forward_m - min.forward_m ||
@@ -187,6 +197,39 @@ std::optional<SpaceCorner> roomiest_home(const std::vector<SpaceCorner>& corners
                           {.right_m = (min.right_m + max.right_m - low.x - high.x) / 2.0,
                            .forward_m = (min.forward_m + max.forward_m - low.y - high.y) / 2.0,
                            .up_m = (min.up_m + max.up_m - low.z - high.z) / 2.0});
+}
+
+double times_to_fill(const SpaceAroundHome& space, const Show& path, double margin_m) {
+    if (path.waypoints.empty()) return 0.0;
+    const auto [low, high] = reach_of(path);
+    const auto& [min, max] = space.walls;
+    const auto fits = [&](double room_m, double reach_m) {
+        return (room_m - 2.0 * margin_m) / std::max(reach_m, 0.01);
+    };
+    return std::min({fits(max.right_m - min.right_m, high.x - low.x),
+                     fits(max.forward_m - min.forward_m, high.y - low.y),
+                     fits(max.up_m - min.up_m, high.z - low.z)});
+}
+
+Show enlarged(const Show& path, double times) {
+    Show result = path;
+    for (std::size_t i = 0; i < path.waypoints.size(); ++i) {
+        result.waypoints[i].position_m = path.waypoints[i].position_m * times;
+        if (i == 0) continue;
+        const Waypoint& from = path.waypoints[i - 1];
+        const Waypoint& to = path.waypoints[i];
+        // A longer line takes longer. Waiting takes as long as before.
+        const bool waits = length(to.position_m - from.position_m) < 1e-6;
+        result.waypoints[i].time_s =
+            result.waypoints[i - 1].time_s + (to.time_s - from.time_s) * (waits ? 1.0 : times);
+    }
+    return result;
+}
+
+SpaceCorner middle_of(const std::vector<SpaceCorner>& corners) {
+    const Seen seen = between_corners(corners, {0.5, 0.5, 0.5});
+    return {.front = {.x_px = seen[0], .y_px = seen[1]},
+            .side = {.x_px = seen[2], .y_px = seen[3]}};
 }
 
 NearestWall nearest_wall(const FlightBox& walls, const BoxPoint& at) {

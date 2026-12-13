@@ -41,6 +41,8 @@ struct HoldSessionParams {
     CircleParams circle;
     JumpGuardParams guard;
     bool with_side = false;  // a side sensor is there to see forward and back
+    // How much the sensors' lens magnifies, to correct for how near the drone is. 0: don't.
+    double focal_px = 0.0;
     // Safety: never steer on a marker this far from home, or when the two sensors disagree this
     // much on the height. Both mean a sensor is probably following the wrong spot.
     double fence_m = 0.8;
@@ -102,8 +104,13 @@ class HoldSession {
     // The code takes control: holds home if calibrated, otherwise hovers. The jump checks start
     // fresh from wherever the drone is now: the remote may have flown it anywhere.
     void take_control();
-    // Home was moved: every offset from it changes at once, which is not the marker jumping.
-    void home_moved();
+    // Home was moved: every offset from it changes at once, which is not the marker jumping. With
+    // how far it moved in both pictures, the calibration follows it there: nearer to a sensor the
+    // same move is more pixels.
+    void home_moved(const PixelOffset& front = {}, const PixelOffset& side = {});
+    // The calibration as it would be this far from home.
+    std::optional<Calibration> calibration_from_home(const PixelOffset& front,
+                                                     const PixelOffset& side) const;
 
     // Starts the calibration flight. Returns false if a sensor it needs can't see the marker.
     // When it ends, the drone holds home with the new calibration, or with the old one if it
@@ -162,6 +169,9 @@ class HoldSession {
     HoldStage resting_stage() const {
         return calibration_ ? HoldStage::kHolding : HoldStage::kHovering;
     }
+    // Where the drone is, in metres from home: x right, y forward, z up. A lost sensor's
+    // directions stay as they were.
+    Vec3 place(const Trusted& seen, const Vec3& was_m) const;
     HoldCommand hold(const Trusted& seen) const;
     HoldCommand follow(double now_s, const Trusted& seen);
     void end_path(std::string reason);

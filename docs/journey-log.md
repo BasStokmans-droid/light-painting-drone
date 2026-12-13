@@ -671,3 +671,20 @@ E goes from top right to the left, down and to the right in one line, and only t
 - A dead zone of 1 cm around home instead of 3 cm keeps the hold within 0.5 cm in calm air, where it was 3 cm.
 - **The light is off unless the path asks for it.** It used to stay green, its connected colour, through the whole
   calibration, and stayed on when the remote took over halfway a path. Both cost battery and would spoil a photo.
+
+## 2026-12-13: a new space, and words that fill it (simulation only)
+
+The sensors moved, so the flight space was marked again by flying to its eight corners. It is about 1.3 to 1.8 m
+wide and 1.5 to 2.2 m deep: more room towards the side sensor than towards the front one.
+
+- **One corner was wrong.** The front sensor jumped to another light at the moment of K. The recording showed where
+  the drone had been just before, and the corner was corrected with that. K should refuse a marker that isn't steady.
+- **`--fill`** makes a path as big as fits, after the calibration, with its lines drawn as fast as before.
+- **Closer to a sensor, everything looks bigger.** The tracker now corrects for that. In a test, a line of almost a
+  metre towards the front sensor stays level; without the correction it ends 15 cm too high.
+- **A word facing the side sensor**, with the drone's nose still towards the front one. In the copy of the new room it
+  was finished and readable, and stayed at least 9 cm from the marked walls.
+- **A word facing the front sensor touched the marked wall** (0 cm), while the tracker said 26 cm. Two causes: the
+  space is narrower at the floor than at the ceiling, and the tracker took the middle of a wall to be in the middle
+  of the picture, where a camera makes the far half look smaller. That put the middle of the left wall 19 cm wrong.
+  Not solved yet, so this word is not for a real flight.

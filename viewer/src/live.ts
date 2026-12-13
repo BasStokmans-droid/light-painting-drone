@@ -131,7 +131,6 @@ function drawSpace(corners: Vec3[]) {
   }
 }
 
-let size = 1; // of the space, against the real room: the views step back for a bigger one
 let photo = false;
 let lastTime_s = Infinity;
 import.meta.hot?.on("room:now", (now: RoomNow) => {
@@ -141,8 +140,6 @@ import.meta.hot?.on("room:now", (now: RoomNow) => {
     light.clear();
     space.clear();
     drawSpace(now.corners);
-    size = Math.abs(now.corners[4][0] - now.corners[5][0]) / 2.4;
-    look("front");
   }
   lastTime_s = now.time_s;
   const at = toScene(now.drone);
@@ -161,12 +158,13 @@ import.meta.hot?.on("room:now", (now: RoomNow) => {
 
 const VIEWS: Record<string, THREE.Vector3> = {
   front: new THREE.Vector3(0, 0.15, 4.2),
+  side: new THREE.Vector3(4.2, 0.15, 0),
   corner: new THREE.Vector3(2.9, 1.6, 2.9),
   top: new THREE.Vector3(0, 4.4, 0.01),
 };
 function look(view: string) {
-  camera.position.copy(VIEWS[view]).multiplyScalar(size);
-  controls.target.copy(middle).multiplyScalar(size);
+  camera.position.copy(VIEWS[view]);
+  controls.target.copy(middle);
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-view]"))
     button.setAttribute("aria-pressed", String(button.dataset.view === view));
 }

@@ -9,7 +9,7 @@
 //                          switch auto exposure back on by hand)
 // Delay test:  lpd_tracker --latency --esp IP   (time from "LED on" to "camera sees it")
 // Rift sensors: lpd_tracker --rift PORT [--rift-front SERIAL] [--rift-side SERIAL] [--log FILE]
-//                          [--calibration FILE] [--box FILE] [--path FILE]
+//                          [--calibration FILE] [--box FILE] [--path FILE] [--fill]
 //                          (--bridge IP --on-site | --dry-run)
 //
 // With --rift, the positions come from rift_view (--send PORT), which follows the blinking IR
@@ -28,7 +28,8 @@
 // after that it holds home again. Holding needs a calibration, from C or from the file, so
 // before the first one it only hovers. V flies one upright circle around home, O one flat
 // circle, P flies the path in --path FILE (a list of timed points from home, see
-// paths/square.txt), X stops a circle or path; all end in holding.
+// paths/square.txt), with --fill as big as fits in the flight space. X stops a circle or path; all
+// end in holding.
 // K marks a corner of the flight space (kept in flight_box.txt unless --box says otherwise), L
 // removes the last one: not in control and with the motors off, hold the drone in the eight
 // corners, first the four low ones, then the four high ones; the screen says which. The space is
@@ -140,6 +141,7 @@ struct Options {
     std::string calibration;  // --calibration FILE: load at start, save after every C
     std::string box;          // --box FILE: the flight box, loaded at start, saved after K
     std::string path;         // --path FILE: the path P flies
+    bool fill = false;        // P makes the path as big as fits in the flight space
     bool on_site = false;     // confirms you are next to the drone, holding the remote
     int rift_port = 0;        // --rift PORT: positions from rift_view instead of the webcams
     std::string rift_front = "QQ";  // part of the front Rift sensor's serial number
@@ -156,7 +158,7 @@ std::optional<Options> parse(int argc, char** argv) {
         const std::string_view arg = argv[i];
         const char* value = i + 1 < argc ? argv[i + 1] : nullptr;
         const auto needs_value = arg != "--no-window" && arg != "--latency" && arg != "--on-site" &&
-                                 arg != "--reset-cameras" && arg != "--dry-run";
+                                 arg != "--reset-cameras" && arg != "--dry-run" && arg != "--fill";
         if (needs_value && value == nullptr) return std::nullopt;
         if (arg == "--front")
             options.front = value;
@@ -198,6 +200,8 @@ std::optional<Options> parse(int argc, char** argv) {
             options.rift_side = value;
         else if (arg == "--path")
             options.path = value;
+        else if (arg == "--fill")
+            options.fill = true;
         else if (arg == "--box")
             options.box = value;
         else if (arg == "--calibration")
@@ -331,8 +335,8 @@ const char* stage_name(lpd::HoldStage stage) {
 class Flight {
   public:
     Flight(const std::string& tablet_ipv4, bool with_side, std::string calibration_path,
-           std::string box_path = {})
-        : session_(lpd::HoldSessionParams{.with_side = with_side}),
+           std::string box_path = {}, double focal_px = 0.0)
+        : session_(lpd::HoldSessionParams{.with_side = with_side, .focal_px = focal_px}),
           calibration_path_(std::move(calibration_path)),
           box_path_(std::move(box_path)),
           with_side_(with_side) {
@@ -429,12 +433,12 @@ class Flight {
     // P: flies the path in this file (see lpd::path_from_text), read again at every press so it
     // can be changed between flights.
     void start_path(double now_s, const std::string& path_file, lpd::HomePoint& front_home,
-                    lpd::HomePoint& side_home) {
+                    lpd::HomePoint& side_home, bool fill) {
         std::ifstream file(path_file);
         const std::string text{std::istreambuf_iterator<char>(file), {}};
         const auto path = file ? lpd::path_from_text(text) : std::nullopt;
         if (!path) return tell(now_s, "path not started: could not read " + path_file, false);
-        fly(now_s, *path, "path", front_home, side_home);
+        fly(now_s, *path, "path", front_home, side_home, fill);
     }
 
     // The light for this round: the path's colour while it is flown, otherwise off.
@@ -487,9 +491,7 @@ class Flight {
         const std::string problem = home_problem(new_front, new_side);
         if (in_control_ && !problem.empty())
             return tell(now_s, "home not moved: " + problem, false);
-        front_home = new_front;
-        side_home = new_side;
-        session_.home_moved();
+        move_home(*front, side.value_or(lpd::LedDetection{}), front_home, side_home);
         tell(now_s, problem.empty() ? "home set" : problem, problem.empty());
     }
 
@@ -619,26 +621,49 @@ class Flight {
 
   private:
     // Flies this path from home. With a flight space it first moves home to where the path has the
-    // most room, and starts once the drone is there.
+    // most room, and starts once the drone is there. Fill: first makes the path as big as fits.
     void fly(double now_s, const lpd::Show& path, const std::string& name,
-             lpd::HomePoint& front_home, lpd::HomePoint& side_home) {
+             lpd::HomePoint& front_home, lpd::HomePoint& side_home, bool fill = false) {
         if (!in_control_) return tell(now_s, name + " not started: not in control", false);
         if (session_.stage() != lpd::HoldStage::kHolding)
             return tell(now_s, name + " not started: not holding home", false);
         path_ = path;
         path_name_ = name;
         if (space_) {
+            // Seen from the middle of the space: from home its walls can look crooked.
+            constexpr double kMargin_m = lpd::HoldSessionParams{}.box_margin_m;
+            const lpd::SpaceCorner middle = lpd::middle_of(corners_);
+            const auto space = lpd::space_around_home(
+                corners_,
+                *session_.calibration_from_home(*front_home.offset_of(middle.front),
+                                                *side_home.offset_of(middle.side)),
+                middle.front, middle.side);
+            if (fill && space) {
+                const double times = lpd::times_to_fill(*space, path, kMargin_m + kWobble_m);
+                if (times > 0.0) path_ = lpd::enlarged(path, times);
+                say(std::format("the {} is made {:.2f} times as big to fill the space", name,
+                                times));
+            }
             const auto home =
-                lpd::roomiest_home(corners_, *space_, path, lpd::HoldSessionParams{}.box_margin_m);
+                space ? lpd::roomiest_home(corners_, *space, path_, kMargin_m) : std::nullopt;
             if (!home)
                 return tell(now_s, name + " not started: it is too big for the flight space",
                             false);
-            front_home.set(home->front);
-            side_home.set(home->side);
-            session_.home_moved();
+            move_home(home->front, home->side, front_home, side_home);
             tell(now_s, "flying to where the " + name + " has the most room. X stops it.", true);
         }
         waiting_since_s_ = now_s;
+    }
+
+    void move_home(const lpd::LedDetection& front, const lpd::LedDetection& side,
+                   lpd::HomePoint& front_home, lpd::HomePoint& side_home) {
+        // Only a calibration of this flight says how the sensors see the rest of the space.
+        if (calibrated_ && front_home.is_set() && side_home.is_set())
+            session_.home_moved(*front_home.offset_of(front), *side_home.offset_of(side));
+        else
+            session_.home_moved();
+        front_home.set(front);
+        if (with_side_) side_home.set(side);
     }
 
     // The path starts as soon as the drone is at home, and has had a moment to get there.
@@ -656,6 +681,7 @@ class Flight {
             tell(now_s, session_.path_end(), false);
         }
     }
+    static constexpr double kWobble_m = 0.05;  // a filling path stays this much farther from walls
     static constexpr double kSettle_s = 2.0;
     static constexpr double kGetThere_s = 20.0;
 
@@ -744,6 +770,7 @@ class Flight {
                 notice_ = {"Calibrated: " + describe(*calibrator.result()), true,
                            now_s + kNoticeTime_s};
                 save_calibration(*calibrator.result());
+                calibrated_ = true;
             } else {
                 notice_ = {"Calibration refused: " + calibrator.failure(), false,
                            now_s + kNoticeTime_s};
@@ -760,6 +787,7 @@ class Flight {
     std::optional<lpd::BridgeLink> bridge_;  // empty in a dry run
     lpd::HoldSession session_;
     std::string calibration_path_;
+    bool calibrated_ = false;  // in this flight, not from the file
     std::string box_path_;
     static constexpr double kNoticeTime_s = 15.0;  // how long a result stays on screen
     std::vector<lpd::SpaceCorner> corners_;        // of the flight space, marked with K
@@ -1098,8 +1126,9 @@ int run_live(cv::VideoCapture& camera, cv::VideoCapture* side_camera, const Opti
 
 // --rift: the two Rift sensors, as rift_view reports them.
 
-constexpr double kRiftFresh_s = 0.15;  // older than this, a sensor's report counts as no report
-constexpr double kRiftScale = 0.5;     // the 1280 x 960 pictures drawn at half size
+constexpr double kRiftFocal_px = 728.1;  // of the lens, fitted to the flight of 2026-12-12
+constexpr double kRiftFresh_s = 0.15;    // older than this, a sensor's report counts as no report
+constexpr double kRiftScale = 0.5;       // the 1280 x 960 pictures drawn at half size
 const char* const kRiftWindowName =
     "Flight tracker (H home, Space control, C calibrate, V upright circle, O flat circle, X stop, "
     "K corner, L remove corner, Esc)";
@@ -1304,7 +1333,7 @@ int run_rift(const Options& options) {
     if (!options.bridge.empty() || options.dry_run)
         flight.emplace(options.bridge, with_side,
                        options.calibration.empty() ? "rift_calibration.txt" : options.calibration,
-                       options.box.empty() ? "flight_box.txt" : options.box);
+                       options.box.empty() ? "flight_box.txt" : options.box, kRiftFocal_px);
     // rift_view listens one port higher, for the flight space.
     lpd::UdpSender live_view("127.0.0.1", static_cast<std::uint16_t>(options.rift_port + 1));
     std::cout << "Listening for rift_view on port " << options.rift_port
@@ -1440,7 +1469,7 @@ int run_rift(const Options& options) {
             if (options.path.empty())
                 std::cout << "To fly a path: start with --path FILE (see paths/square.txt).\n";
             else
-                flight->start_path(now_s, options.path, front.home, side.home);
+                flight->start_path(now_s, options.path, front.home, side.home, options.fill);
         }
     }
     std::cout << "rift_view had the marker in " << front.usable_count << " of " << rounds

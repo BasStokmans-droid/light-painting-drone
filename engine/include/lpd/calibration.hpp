@@ -12,6 +12,7 @@
 #include "lpd/axis_hold.hpp"
 #include "lpd/hold_command.hpp"
 #include "lpd/home_point.hpp"
+#include "lpd/vec3.hpp"
 
 namespace lpd {
 
@@ -35,6 +36,15 @@ struct Calibration {
     std::optional<AxisScale> side_up;  // side sensor, y: a second opinion on the height
     Leaks leaks;
 };
+
+// How much farther from its sensor a place is than home: at 1.2 everything looks 1.2 times smaller
+// than at home. The front sensor stands in front of the drone, the side sensor on its left.
+// focal_px is how much the lens magnifies; with 0 distance makes no difference.
+double front_farther(const Calibration& calibration, double focal_px, double forward_m);
+double side_farther(const Calibration& calibration, double focal_px, double right_m);
+
+// What a calibration flight at this place (metres from home) would have measured.
+Calibration calibration_at(const Calibration& calibration, double focal_px, const Vec3& place_m);
 
 // As text for a file, one "name value" per line, and back. Nothing if the text is not a
 // complete calibration.

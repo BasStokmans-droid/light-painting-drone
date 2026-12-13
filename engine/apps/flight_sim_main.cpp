@@ -69,7 +69,7 @@ bool parse(int argc, char** argv, Options& options) {
         } else if (arg == "--cal-settle" && number(value)) {
             options.session.calibration.settle_s = value;
         } else if (arg == "--real-room") {
-            const lpd::RiftSimParams room = lpd::real_room();
+            const lpd::RiftSimParams room = lpd::room_of_13_dec().sensors();
             options.sim.front_camera = room.front_camera;
             options.sim.side_camera = room.side_camera;
             options.session.fence_m = 2.0;  // its walls are marked: no fence around home

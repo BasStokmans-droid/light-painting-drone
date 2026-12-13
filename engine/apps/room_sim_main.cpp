@@ -11,7 +11,7 @@
 //
 // While the tracker doesn't steer, the drone hovers. "go RIGHT FORWARD UP" (metres) sent to the
 // bridge port flies it somewhere, like the pilot with the remote; "quit" stops the program.
-//   --size X         the room X times as big (a stand-in for the shed)
+//   --room 12        the room of 12 December instead of 13 December
 //   --start R F U    where the drone starts
 //   --drift R F U    a steady push in m/s, as a real drone slowly drifts (default: none)
 //   --seconds S      stop after this long (default: an hour)
@@ -60,9 +60,9 @@ double pilot_speed(double from_m, double to_m) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    lpd::RiftSimParams room = lpd::real_room();
+    lpd::RealRoom real = lpd::room_of_13_dec();
+    lpd::RiftSimParams room = real.sensors();
     double seconds = 3600.0;
-    double size = 1.0;
     std::ofstream log;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
@@ -73,11 +73,10 @@ int main(int argc, char** argv) {
             room.drone.drift_mps = {std::atof(argv[i + 1]), std::atof(argv[i + 2]),
                                     std::atof(argv[i + 3])};
             i += 3;
-        } else if (arg == "--size" && i + 1 < argc) {
-            size = std::atof(argv[++i]);
-            const lpd::RiftSimParams bigger = lpd::real_room(size);
-            room.front_camera = bigger.front_camera;
-            room.side_camera = bigger.side_camera;
+        } else if (arg == "--room" && i + 1 < argc) {
+            if (std::string_view(argv[++i]) == "12") real = lpd::room_of_12_dec();
+            room.front_camera = real.front;
+            room.side_camera = real.side;
         } else if (arg == "--seconds" && i + 1 < argc) {
             seconds = std::atof(argv[++i]);
         } else if (arg == "--log" && i + 1 < argc) {
@@ -95,7 +94,7 @@ int main(int argc, char** argv) {
     lpd::UdpSender tracker("127.0.0.1", kTrackerPort);
     lpd::UdpSender viewer("127.0.0.1", kViewerPort);
     std::string corners;
-    for (const lpd::Vec3& corner : lpd::real_room_corners_m(size))
+    for (const lpd::Vec3& corner : real.corners_m)
         corners += (corners.empty() ? "" : ",") + as_json(corner);
     int color[4] = {};
     std::cout << "Simulated room running: no real drone. Start the tracker with --rift "

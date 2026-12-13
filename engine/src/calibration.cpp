@@ -1,5 +1,6 @@
 #include "lpd/calibration.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <map>
@@ -17,6 +18,56 @@ constexpr std::array<std::pair<const char*, double Leaks::*>, 6> kLeaks{
      {"right_in_forward", &Leaks::right_in_forward},
      {"up_in_forward", &Leaks::up_in_forward}}};
 }  // namespace
+
+namespace {
+// A place this many metres nearer to the sensor. The scale says how far away the sensor is: the
+// lens magnifies focal_px at one metre. The limits are for places that can't be right.
+double farther(double focal_px, double px_per_m, double nearer_m) {
+    if (focal_px <= 0.0) return 1.0;
+    return std::clamp(1.0 - nearer_m * std::abs(px_per_m) / focal_px, 0.3, 3.0);
+}
+}  // namespace
+
+double front_farther(const Calibration& calibration, double focal_px, double forward_m) {
+    return farther(focal_px, calibration.right.px_per_m, forward_m);
+}
+
+double side_farther(const Calibration& calibration, double focal_px, double right_m) {
+    return calibration.forward ? farther(focal_px, calibration.forward->px_per_m, -right_m) : 1.0;
+}
+
+Calibration calibration_at(const Calibration& calibration, double focal_px, const Vec3& place_m) {
+    if (focal_px <= 0.0 || !calibration.forward) return calibration;
+    const double front = front_farther(calibration, focal_px, place_m.y);
+    const double side = side_farther(calibration, focal_px, place_m.x);
+    // Coming closer also pushes what is off centre outwards: a leak that grows with the distance
+    // from home.
+    const auto pushed = [&](double px_per_m, double far, double from_home_px) {
+        return std::abs(px_per_m) / focal_px * from_home_px / (far * far);
+    };
+    const Leaks& was = calibration.leaks;
+    const double right_px = calibration.right.px_per_m * place_m.x + was.up_in_right * place_m.z +
+                            was.forward_in_right * place_m.y;
+    const double up_px = calibration.up.px_per_m * place_m.z + was.right_in_up * place_m.x +
+                         was.forward_in_up * place_m.y;
+    const double forward_px = calibration.forward->px_per_m * place_m.y +
+                              was.right_in_forward * place_m.x + was.up_in_forward * place_m.z;
+    Calibration there = calibration;
+    there.right.px_per_m /= front;
+    there.up.px_per_m /= front;
+    there.forward->px_per_m /= side;
+    if (there.side_up) there.side_up->px_per_m /= side;
+    there.leaks = {.forward_in_right = was.forward_in_right / front +
+                                       pushed(calibration.right.px_per_m, front, right_px),
+                   .up_in_right = was.up_in_right / front,
+                   .right_in_up = was.right_in_up / front,
+                   .forward_in_up =
+                       was.forward_in_up / front + pushed(calibration.right.px_per_m, front, up_px),
+                   .right_in_forward = was.right_in_forward / side -
+                                       pushed(calibration.forward->px_per_m, side, forward_px),
+                   .up_in_forward = was.up_in_forward / side};
+    return there;
+}
 
 std::string calibration_to_text(const Calibration& calibration) {
     std::string text = std::format("right_px_per_m {}\nup_px_per_m {}\n",

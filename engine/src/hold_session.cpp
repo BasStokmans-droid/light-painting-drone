@@ -35,7 +35,14 @@ void HoldSession::take_control() {
     home_moved();
 }
 
-void HoldSession::home_moved() {
+std::optional<Calibration> HoldSession::calibration_from_home(const PixelOffset& front,
+                                                              const PixelOffset& side) const {
+    if (!calibration_) return std::nullopt;
+    return calibration_at(*calibration_, params_.focal_px, place({front, side}, {}));
+}
+
+void HoldSession::home_moved(const PixelOffset& front, const PixelOffset& side) {
+    calibration_ = calibration_from_home(front, side);
     front_guard_.reset();
     side_guard_.reset();
     last_trusted_ = {};
@@ -254,8 +261,10 @@ HoldSession::Trusted HoldSession::trust(double now_s, const std::optional<PixelO
     // Both sensors see the height. If they disagree by more than the perspective explains, one
     // follows the wrong spot, and we can't tell which: trust neither.
     if (seen.front && seen.side && calibration.side_up) {
-        const double front_up_m = seen.front->y_px / calibration.up.px_per_m;
-        const double side_up_m = seen.side->y_px / calibration.side_up->px_per_m;
+        const double front_up_m = seen.front->y_px / calibration.up.px_per_m *
+                                  front_farther(calibration, params_.focal_px, forward_m);
+        const double side_up_m = seen.side->y_px / calibration.side_up->px_per_m *
+                                 side_farther(calibration, params_.focal_px, right_m);
         const double allowed_m = params_.height_disagreement_m +
                                  params_.height_disagreement_per_m * std::hypot(right_m, forward_m);
         if (std::abs(front_up_m - side_up_m) > allowed_m) {
@@ -274,35 +283,41 @@ HoldSession::Trusted HoldSession::trust(double now_s, const std::optional<PixelO
     return seen;
 }
 
-HoldSession::Trusted HoldSession::straighten(Trusted seen) {
+Vec3 HoldSession::place(const Trusted& seen, const Vec3& was_m) const {
     const Calibration& calibration = *calibration_;
-    if (!calibration.forward) return seen;
     const Leaks& leaks = calibration.leaks;
-    const double right_px = calibration.right.px_per_m;
-    const double up_px = calibration.up.px_per_m;
-    const double forward_px = calibration.forward->px_per_m;
-    // The leaks are much smaller than the scales, so a few rounds of correcting each direction
-    // for the others settle on the answer.
-    Vec3 at = last_place_m_;
+    // Every direction is corrected for the others: for the leaks, and for how near the drone is to
+    // the sensor. Both are much smaller than the moves themselves, so a few rounds settle on the
+    // answer.
+    Vec3 at = was_m;
     for (int i = 0; i < 12; ++i) {
         const Vec3 was = at;
         if (seen.front) {
-            at.x = (seen.front->x_px - leaks.forward_in_right * was.y - leaks.up_in_right * was.z) /
-                   right_px;
-            at.z = (seen.front->y_px - leaks.right_in_up * was.x - leaks.forward_in_up * was.y) /
-                   up_px;
+            const double far = front_farther(calibration, params_.focal_px, was.y);
+            at.x = (seen.front->x_px * far - leaks.forward_in_right * was.y -
+                    leaks.up_in_right * was.z) /
+                   calibration.right.px_per_m;
+            at.z =
+                (seen.front->y_px * far - leaks.right_in_up * was.x - leaks.forward_in_up * was.y) /
+                calibration.up.px_per_m;
         }
-        if (seen.side)
-            at.y =
-                (seen.side->x_px - leaks.right_in_forward * was.x - leaks.up_in_forward * was.z) /
-                forward_px;
+        if (seen.side && calibration.forward)
+            at.y = (seen.side->x_px * side_farther(calibration, params_.focal_px, was.x) -
+                    leaks.right_in_forward * was.x - leaks.up_in_forward * was.z) /
+                   calibration.forward->px_per_m;
     }
-    last_place_m_ = at;
+    return at;
+}
+
+HoldSession::Trusted HoldSession::straighten(Trusted seen) {
+    const Calibration& calibration = *calibration_;
+    if (!calibration.forward) return seen;
+    const Vec3 at = last_place_m_ = place(seen, last_place_m_);
     if (seen.front) {
-        seen.front->x_px = at.x * right_px;
-        seen.front->y_px = at.z * up_px;
+        seen.front->x_px = at.x * calibration.right.px_per_m;
+        seen.front->y_px = at.z * calibration.up.px_per_m;
     }
-    if (seen.side) seen.side->x_px = at.y * forward_px;
+    if (seen.side) seen.side->x_px = at.y * calibration.forward->px_per_m;
     return seen;
 }
 
