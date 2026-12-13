@@ -30,15 +30,18 @@
 // circle, P flies the path in --path FILE (a list of timed points from home, see
 // paths/square.txt), with --fill as big as fits in the flight space. X stops a circle or path; all
 // end in holding. R goes on with a path that stopped halfway (after X, or after the remote took
-// over and Space gave the drone back): from the same home, where the line broke off. K marks a
-// corner of the flight space (kept in flight_box.txt unless --box says otherwise), L removes the
-// last one: not in control and with the motors off, hold the drone in the eight corners, first the
-// four low ones, then the four high ones; the screen says which. The space is then drawn in both
-// sensors. It is kept as the sensors see it, so it stays in place when home or the calibration
-// changes, but not when a sensor is moved. From then on it never steers closer than 10 cm to the
-// space's edges, and a circle that would not fit does not start. It never steers on a marker that
-// jumped farther than the drone can move, that is more than 80 cm from home, or whose height the
-// two sensors disagree on: those directions hover.
+// over and Space gave the drone back): from the same home, where the line broke off.
+// N instead of C: for a drone with its nose to the side sensor. The two sensors then swap roles,
+// and this way has its own calibration and flight space (rift_calibration_side.txt,
+// flight_box_side.txt) and path (--path-side). Choose with C or N before Space: the code must know
+// which way is forward. K marks a corner of the flight space (kept in flight_box.txt unless --box
+// says otherwise), L removes the last one: not in control and with the motors off, hold the drone
+// in the eight corners, first the four low ones, then the four high ones; the screen says which.
+// The space is then drawn in both sensors. It is kept as the sensors see it, so it stays in place
+// when home or the calibration changes, but not when a sensor is moved. From then on it never
+// steers closer than 10 cm to the space's edges, and a circle that would not fit does not start. It
+// never steers on a marker that jumped farther than the drone can move, that is more than 80 cm
+// from home, or whose height the two sensors disagree on: those directions hover.
 //
 // Cameras are picked by part of their name (the numbers Windows gives them can change):
 // the front camera is "UGREEN" unless --front says otherwise, and --side adds a second camera
@@ -143,6 +146,7 @@ struct Options {
     std::string calibration;  // --calibration FILE: load at start, save after every C
     std::string box;          // --box FILE: the flight box, loaded at start, saved after K
     std::string path;         // --path FILE: the path P flies
+    std::string path_side;    // --path-side FILE: the same with the nose to the side sensor (N)
     bool fill = false;        // P makes the path as big as fits in the flight space
     bool on_site = false;     // confirms you are next to the drone, holding the remote
     int rift_port = 0;        // --rift PORT: positions from rift_view instead of the webcams
@@ -202,6 +206,8 @@ std::optional<Options> parse(int argc, char** argv) {
             options.rift_side = value;
         else if (arg == "--path")
             options.path = value;
+        else if (arg == "--path-side")
+            options.path_side = value;
         else if (arg == "--fill")
             options.fill = true;
         else if (arg == "--box")
@@ -663,6 +669,12 @@ class Flight {
         return std::exchange(events_, {});
     }
 
+    // Prints and logs this, and shows it on the screen for a while: green when good, red when not.
+    void tell(double now_s, const std::string& text, bool good) {
+        notice_ = {text, good, now_s + kNoticeTime_s};
+        say(text);
+    }
+
   private:
     // Flies this path from home. With a flight space it first moves home to where the path has the
     // most room, and starts once the drone is there. Fill: first makes the path as big as fits.
@@ -741,12 +753,6 @@ class Flight {
         std::cout << text << "\n";
         if (!events_.empty()) events_ += " / ";
         events_ += text;
-    }
-
-    // The same, and on the screen for a while: green when good, red when not.
-    void tell(double now_s, const std::string& text, bool good) {
-        notice_ = {text, good, now_s + kNoticeTime_s};
-        say(text);
     }
 
     void load_calibration(bool with_side) {
@@ -1185,7 +1191,8 @@ constexpr double kRiftFocal_px = 728.1;  // of the lens, fitted to the flight of
 constexpr double kRiftFresh_s = 0.15;    // older than this, a sensor's report counts as no report
 constexpr double kRiftScale = 0.5;       // the 1280 x 960 pictures drawn at half size
 const char* const kRiftWindowName =
-    "Flight tracker (H home, Space control, C calibrate, V upright circle, O flat circle, X stop, "
+    "Flight tracker (H home, Space control, C or N calibrate, V upright circle, O flat circle, X "
+    "stop, "
     "R go on, "
     "K corner, L remove corner, Esc)";
 
@@ -1388,10 +1395,21 @@ int run_rift(const Options& options) {
     double light_again_s = 0.0;
     if (!options.esp.empty()) light.emplace(options.esp, kEspPort);
     std::optional<Flight> flight;
-    if (!options.bridge.empty() || options.dry_run)
+    bool facing_side = false;
+    const auto face = [&](bool to_side) {
+        facing_side = to_side;
+        front = {.name = to_side ? options.rift_side : options.rift_front};
+        side = {.name = to_side ? options.rift_front : options.rift_side};
+        if (options.bridge.empty() && !options.dry_run) return;
+        // shortcut: the space for N is not made from the one for C, mark it again for another room
+        const std::string calibration =
+            options.calibration.empty() ? "rift_calibration.txt" : options.calibration;
+        const std::string box = options.box.empty() ? "flight_box.txt" : options.box;
         flight.emplace(options.bridge, with_side,
-                       options.calibration.empty() ? "rift_calibration.txt" : options.calibration,
-                       options.box.empty() ? "flight_box.txt" : options.box, kRiftFocal_px);
+                       to_side ? "rift_calibration_side.txt" : calibration,
+                       to_side ? "flight_box_side.txt" : box, kRiftFocal_px);
+    };
+    face(false);
     // rift_view listens one port higher, for the flight space.
     lpd::UdpSender live_view("127.0.0.1", static_cast<std::uint16_t>(options.rift_port + 1));
     std::cout << "Listening for rift_view on port " << options.rift_port
@@ -1509,8 +1527,14 @@ int run_rift(const Options& options) {
                     flight->take_control(now_s, front.home, side.home);
             }
         }
-        if ((key == 'c' || key == 'C') && flight) {
-            if (flight->in_control() && front_offset && (side_offset || !with_side))
+        const bool n_key = key == 'n' || key == 'N';
+        if ((key == 'c' || key == 'C' || (n_key && with_side)) && flight) {
+            if (n_key != facing_side && flight->in_control()) {
+                flight->tell(now_s, "wrong way round: Space first, then choose C or N", false);
+            } else if (n_key != facing_side) {
+                face(n_key);
+                flight->tell(now_s, "nose to sensor " + front.name + ". Then H and Space", true);
+            } else if (flight->in_control() && front_offset && (side_offset || !with_side))
                 flight->start_calibration(now_s, front_offset, side_offset);
             else
                 std::cout << "To calibrate: take control with Space, marker green in "
@@ -1531,10 +1555,11 @@ int run_rift(const Options& options) {
         }
         if (flight) send_space(live_view, *flight, front, side, now_s);
         if ((key == 'p' || key == 'P') && flight) {
-            if (options.path.empty())
+            const std::string& path = facing_side ? options.path_side : options.path;
+            if (path.empty())
                 std::cout << "To fly a path: start with --path FILE (see paths/square.txt).\n";
             else
-                flight->start_path(now_s, options.path, front.home, side.home, options.fill);
+                flight->start_path(now_s, path, front.home, side.home, options.fill);
         }
     }
     std::cout << "rift_view had the marker in " << front.usable_count << " of " << rounds

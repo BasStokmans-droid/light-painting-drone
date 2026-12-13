@@ -759,3 +759,9 @@ tracker gave the drone back to the remote.
   at most, never on a wrong spot. Not flown yet.
 - A quarter of the front sensor's pictures never arrive (side: 8%). That is not what caused the losses: they came as
   often in seconds with few missing pictures.
+
+**The nose to the side sensor.** Towards the side sensor there is more room for a word, but the light only shines
+forward, so the drone has to turn. With N instead of C the two sensors swap roles, with their own calibration, flight
+space and path. The side sensor was taken to be on the drone's left in two places; now the sign of the calibration says
+on which side it is. In simulation 39 of 40 calibrations worked, as many as the normal way, but paths came out 15 to
+25% too big; the cause is not found yet. Not flown yet.

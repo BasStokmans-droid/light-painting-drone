@@ -32,8 +32,15 @@ double front_farther(const Calibration& calibration, double focal_px, double for
     return farther(focal_px, calibration.right.px_per_m, forward_m);
 }
 
+// +1 for a side sensor on the drone's right, -1 on its left. There, forward is to the left in its
+// picture: a negative scale.
+static double side_of(const Calibration& calibration) {
+    return calibration.forward->px_per_m > 0.0 ? 1.0 : -1.0;
+}
+
 double side_farther(const Calibration& calibration, double focal_px, double right_m) {
-    return calibration.forward ? farther(focal_px, calibration.forward->px_per_m, -right_m) : 1.0;
+    if (!calibration.forward) return 1.0;
+    return farther(focal_px, calibration.forward->px_per_m, side_of(calibration) * right_m);
 }
 
 Calibration calibration_at(const Calibration& calibration, double focal_px, const Vec3& place_m) {
@@ -63,8 +70,9 @@ Calibration calibration_at(const Calibration& calibration, double focal_px, cons
                    .right_in_up = was.right_in_up / front,
                    .forward_in_up =
                        was.forward_in_up / front + pushed(calibration.right.px_per_m, front, up_px),
-                   .right_in_forward = was.right_in_forward / side -
-                                       pushed(calibration.forward->px_per_m, side, forward_px),
+                   .right_in_forward = was.right_in_forward / side +
+                                       side_of(calibration) *
+                                           pushed(calibration.forward->px_per_m, side, forward_px),
                    .up_in_forward = was.up_in_forward / side};
     return there;
 }

@@ -38,7 +38,7 @@ struct Calibration {
 };
 
 // How much farther from its sensor a place is than home: at 1.2 everything looks 1.2 times smaller
-// than at home. The front sensor stands in front of the drone, the side sensor on its left.
+// than at home. The front sensor stands in front of the drone, the side sensor beside it.
 // focal_px is how much the lens magnifies; with 0 distance makes no difference.
 double front_farther(const Calibration& calibration, double focal_px, double forward_m);
 double side_farther(const Calibration& calibration, double focal_px, double right_m);

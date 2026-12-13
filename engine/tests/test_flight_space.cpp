@@ -409,3 +409,46 @@ TEST(FlightSpace, APathThatStoppedGoesOnWhereItStopped) {
     EXPECT_NEAR(rest.duration_s() - join.time_s, 5.0, 1e-9);  // as fast as before
     EXPECT_NEAR(rest.waypoints.back().position_m.z, 1.0, 1e-9);
 }
+
+TEST(FlightSpace, TheNoseMayPointAtTheSideSensor) {
+    // The real room with the drone turned a quarter to its left: the sensors swap roles, and the
+    // one beside it is now on its right. What was forward is right, what was left is forward.
+    const auto turned = [](const lpd::Vec3& v) { return lpd::Vec3{v.y, -v.x, v.z}; };
+    const auto turned_camera = [&](lpd::SimCamera camera) {
+        camera.position_m = turned(camera.position_m);
+        camera.look = turned(camera.look);
+        camera.image_right = turned(camera.image_right);
+        camera.image_down = turned(camera.image_down);
+        return camera;
+    };
+    const lpd::RealRoom room = lpd::room_of_13_dec();
+    lpd::RiftSimParams sensors = room.sensors();
+    sensors.front_camera = turned_camera(room.side);
+    sensors.side_camera = turned_camera(room.front);
+    sensors.front_losses_per_s = sensors.side_losses_per_s = 0.0;
+    sensors.drone.gust_mps = {};
+    lpd::RiftSim sim(sensors);
+    lpd::HoldSession session({.with_side = true, .focal_px = 728.1});
+    session.take_control();
+    ASSERT_TRUE(session.start_calibration(sim.time_s(), sim.front(), sim.side()));
+    const auto fly = [&](double seconds, lpd::HoldStage while_in) {
+        for (const double end_s = sim.time_s() + seconds;
+             sim.time_s() < end_s && session.stage() == while_in;)
+            sim.step(session.update(sim.time_s(), sim.front(), sim.side()));
+    };
+    fly(120.0, lpd::HoldStage::kCalibrating);
+    ASSERT_TRUE(session.calibration().has_value()) << session.calibrator().failure();
+    EXPECT_LT(session.calibration()->right.px_per_m, 0.0);
+    EXPECT_GT(session.calibration()->forward->px_per_m, 0.0);
+    fly(6.0, lpd::HoldStage::kHolding);
+    ASSERT_TRUE(session.start_path(
+        sim.time_s(),
+        *lpd::path_from_text("0 0 0 0\n8 -0.5 0 0\n16 -0.5 -0.3 0\n26 -0.5 -0.3 0\n")))
+        << session.path_end();
+    const lpd::Vec3 from = sim.position_m();
+    fly(25.0, lpd::HoldStage::kFollowing);
+    const lpd::Vec3 to = sim.position_m();
+    EXPECT_NEAR(to.x - from.x, -0.5, 0.08);
+    EXPECT_NEAR(to.y - from.y, -0.3, 0.08);
+    EXPECT_NEAR(to.z, from.z, 0.05);
+}
