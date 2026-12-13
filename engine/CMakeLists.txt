@@ -82,6 +82,9 @@ target_link_libraries(lpd_flight_sim PRIVATE lpd_tracking lpd_warnings)
 add_executable(lpd_word_path apps/word_path_main.cpp)
 target_link_libraries(lpd_word_path PRIVATE lpd_core lpd_warnings)
 
+add_executable(lpd_shape_path apps/shape_path_main.cpp)
+target_link_libraries(lpd_shape_path PRIVATE lpd_core lpd_warnings)
+
 add_executable(lpd_room_sim apps/room_sim_main.cpp)
 target_link_libraries(lpd_room_sim PRIVATE lpd_tracking lpd_net lpd_warnings)
 

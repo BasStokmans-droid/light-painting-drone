@@ -23,12 +23,10 @@
 
 #include "lpd/color.hpp"
 #include "lpd/show.hpp"
+#include "path_pen.hpp"
 
 namespace {
 
-constexpr double kDraw_mps = 0.10;    // slow, so the drone follows closely
-constexpr double kTravel_mps = 0.14;  // dark, between lines
-constexpr double kSettle_s = 1.2;     // dark, at the start of a line: the drone overshoots a turn
 // In letter heights:
 constexpr double kRayGap = 0.15;    // from the word to the rays
 constexpr double kRay = 0.25;       // how long a ray is
@@ -113,31 +111,6 @@ bool is_corner(const Line& line, std::size_t i) {
     return std::abs(turn) > std::numbers::pi / 4.0;
 }
 
-// Builds the path point by point. A point's colour counts from there to the next point.
-class Pen {
-  public:
-    void go(const lpd::Vec3& to, double speed_mps, lpd::Rgbw color) {
-        if (path_.waypoints.empty()) {
-            path_.waypoints.push_back({0.0, to, color});
-            return;
-        }
-        path_.waypoints.back().color = color;
-        const double far_m = lpd::length(to - path_.waypoints.back().position_m);
-        if (far_m > 1e-6) add(far_m / speed_mps, to);
-    }
-    void wait(double seconds, lpd::Rgbw color) {
-        path_.waypoints.back().color = color;
-        add(seconds, path_.waypoints.back().position_m);
-    }
-    const lpd::Show& path() const { return path_; }
-
-  private:
-    void add(double seconds, const lpd::Vec3& at) {
-        path_.waypoints.push_back({path_.waypoints.back().time_s + seconds, at, lpd::kLedOff});
-    }
-    lpd::Show path_;
-};
-
 // The front sensor looks at the drone's nose: the viewer's right is the drone's left. The side
 // sensor looks at its left side: the viewer's right is the drone's back.
 lpd::Vec3 in_room(bool from_side, const Spot& spot, double toward_viewer_m = 0.0) {
@@ -210,16 +183,8 @@ int main(int argc, char** argv) {
         pen.go(outward ? end : near, kDraw_mps, kRays);
     }
 
-    // From home: the first point.
-    const lpd::Vec3 home = pen.path().waypoints.front().position_m;
     std::cout << std::format("# {}, {:.2f} m wide and {:.2f} m high, made with lpd_word_path.\n",
-                             word, width_m, height_m)
-              << "# time_s  right_m  forward_m  up_m  red green blue white\n";
-    for (const lpd::Waypoint& point : pen.path().waypoints) {
-        const lpd::Vec3 at = point.position_m - home;
-        std::cout << std::format("{:.2f} {:.3f} {:.3f} {:.3f} {} {} {} {}\n", point.time_s, at.x,
-                                 at.y, at.z, point.color.r, point.color.g, point.color.b,
-                                 point.color.w);
-    }
+                             word, width_m, height_m);
+    print_path(pen.path());
     return 0;
 }

@@ -800,3 +800,12 @@ passed and the drone flew the complete path: about 1.35 m wide, 102 seconds, wit
 the marker for a moment during the path. The flight took longer than the planned 71 seconds.
 
 - P reads the path file each time, so the next design can be swapped in without losing the calibration.
+
+**Drawings that use the depth.** From the front, a flat word does not show that the drone draws in 3D. `lpd_shape_path`
+writes three drawings meant to be photographed from high up, looking down: a tree (a spiral with a star), three rings
+through each other, and a knot in all colours. They are mostly round lines, because the drone overshoots corners.
+
+- On the flown word, right and left were off by 4.0 cm (spread) and up and down by 2.3 cm. Forward and back it stayed
+  within 3 cm of a smooth line 95% of the time. The side sensor sees some sideways movement as forward, so that line
+  itself can be slightly slanted.
+- By calculation all three fit the marked space. None has been flown yet.
