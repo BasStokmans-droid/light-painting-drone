@@ -794,3 +794,9 @@ never goes dark, so the blinks were not seen.
   only lights that stay on disappear.
 - On made-up pictures with a steady light next to the marker: without the marker 100% of the time before, 0% now. Not
   flown yet.
+
+**The whole word in one go, nose to the side sensor.** With the fixed lights taken out of the picture, the calibration
+passed and the drone flew the complete path: about 1.35 m wide, 102 seconds, without a hand-back. Neither sensor lost
+the marker for a moment during the path. The flight took longer than the planned 71 seconds.
+
+- P reads the path file each time, so the next design can be swapped in without losing the calibration.
