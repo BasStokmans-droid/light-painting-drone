@@ -8,6 +8,9 @@
 //   --width M, --height M   the size of all letters together (default 0.85 and 0.32)
 //   --side                  readable from the side sensor
 //   --rays N                how many rays above the word, and as many below (default 5; 0: none)
+//   --turn DEGREES          turn the word around its middle, for a space that lies at an angle to
+//   the
+//                           drone; above 0 its end on the drone's right comes toward the nose side
 //   --corner S              how long to stop at a sharp corner (default 0.5)
 
 #include <algorithm>
@@ -127,6 +130,7 @@ int main(int argc, char** argv) {
     double gap_m = 0.10;  // between letters: the drone is up to 8 cm off its line
     int rays = 5;
     double corner_s = 0.5;
+    double turn = 0.0;
     bool from_side = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
@@ -138,6 +142,8 @@ int main(int argc, char** argv) {
             gap_m = std::atof(argv[++i]);
         else if (arg == "--rays" && i + 1 < argc)
             rays = std::atoi(argv[++i]);
+        else if (arg == "--turn" && i + 1 < argc)
+            turn = std::atof(argv[++i]) * std::numbers::pi / 180.0;
         else if (arg == "--corner" && i + 1 < argc)
             corner_s = std::atof(argv[++i]);
         else if (arg == "--side")
@@ -179,6 +185,12 @@ int main(int argc, char** argv) {
 
     std::cout << std::format("# {}, {:.2f} m wide and {:.2f} m high, made with lpd_word_path.\n",
                              word, width_m, height_m);
-    print_path(pen.path());
+    lpd::Show path = pen.path();
+    for (lpd::Waypoint& point : path.waypoints) {
+        const lpd::Vec3 at = point.position_m;
+        point.position_m = {at.x * std::cos(turn) - at.y * std::sin(turn),
+                            at.x * std::sin(turn) + at.y * std::cos(turn), at.z};
+    }
+    print_path(path);
     return 0;
 }
