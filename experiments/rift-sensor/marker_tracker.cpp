@@ -118,6 +118,15 @@ void MarkerTracker::drop(double time_s, bool not_blinking) {
     }
 }
 
+// The finder, skipping the places of rejected lamps.
+BeaconSpot MarkerTracker::find(double time_s) {
+    last_search_s_ = time_s;
+    std::erase_if(avoid_, [&](const Avoid& a) { return a.until_s < time_s; });
+    std::vector<BeaconFinder::Point> skip;
+    for (const Avoid& a : avoid_) skip.push_back({a.x, a.y});
+    return finder_.find(skip);
+}
+
 void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double time_s) {
     finder_.add_frame(frame, time_s);
     debug_ = Debug{};
@@ -125,17 +134,13 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
     // 1. Find: while not following anything, let the finder search ten times a second.
     if (state_.status == MarkerStatus::searching) {
         if (time_s - last_search_s_ < kSearchEveryS) return;
-        last_search_s_ = time_s;
-        std::erase_if(avoid_, [&](const Avoid& a) { return a.until_s < time_s; });
-        std::vector<BeaconFinder::Point> skip;
-        for (const Avoid& a : avoid_) skip.push_back({a.x, a.y});
-        // Just lost: only near where it was, as far as a drone gets. Its reflection in the floor
-        // blinks just the same and can be brighter (2026-12-13).
-        const double lost_s = time_s - sure_s_;
-        const BeaconSpot spot = finder_.find(skip, lost_s < kStayNearS ? &sure_ : nullptr,
-                                             2.0 * kSearchRadius + kMaxRadius * lost_s);
+        const BeaconSpot spot = find(time_s);
         if (!spot.found) return;
         start_following(spot.x, spot.y, time_s);
+    } else if (time_s - last_search_s_ >= kRecheckS) {
+        // Following, but does something blink higher up? Then this is its light on the floor.
+        const BeaconSpot spot = find(time_s);
+        if (spot.found && spot.y < state_.y - kAboveFloor) start_following(spot.x, spot.y, time_s);
     }
     const bool was_seen = state_.status == MarkerStatus::seen;
 
@@ -242,10 +247,6 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
         }
     }
     if (confirmed_blinks_ >= kBlinksToConfirm) state_.confirmed = true;
-    if (state_.confirmed && state_.status == MarkerStatus::seen) {
-        sure_ = {seen_x_, seen_y_};
-        sure_s_ = time_s;
-    }
 
     // Lost: not seen for too long. Rejected: never dark at all, or bright through several blinks.
     // A confirmed marker gets more blinks: it has shown it is the marker, and a blink can be

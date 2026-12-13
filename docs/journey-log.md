@@ -776,3 +776,10 @@ this evening treated a symptom of this.
 - The speed is now smoothed over time instead of per picture, and a confirmed marker never jumps to another spot.
 - The made-up pictures now also arrive in pairs now and then. Before: without the marker 10 to 96% of the time. Now 0%
   in all six runs, never on a wrong spot. Not flown yet.
+
+**It followed the light on the floor.** Picked up by hand, the drone was lost for a moment, and then both sensors
+followed a patch of light on the floor below it. Whose light that is, the marker's or that of the drone's own height
+sensor, is not known. Searching near the last place first, added earlier this evening, sent it there, so that rule is
+gone. The marker is always above the light it throws down: of several spots that blink, the highest one now counts, and
+while following, the program keeps checking twice a second. Tested on made-up pictures only, with a patch larger and
+brighter than the marker.

@@ -42,15 +42,16 @@ class BeaconFinder {
     void add_frame(const std::vector<unsigned char>& frame, double time_s);
 
     // Searches the last 1.5 seconds of pictures for the marker, skipping everything within
-    // kSkipRadius of the places in `skip` (where a lamp was already rejected) and, with `near_to`,
-    // everything farther than `reach` from it.
+    // kSkipRadius of the places in `skip` (where a lamp was already rejected). Of several spots
+    // that blink it takes the highest: the marker shines on the floor below it, and that blinks
+    // too.
     struct Point {
         double x = 0.0;
         double y = 0.0;
     };
     static constexpr double kSkipRadius = 12.0;
-    BeaconSpot find(const std::vector<Point>& skip = {}, const Point* near_to = nullptr,
-                    double reach = 0.0);
+    static constexpr double kMinShare = 0.2;  // weaker than this share of the strongest: noise
+    BeaconSpot find(const std::vector<Point>& skip = {});
 
     // The swing at 4 per second of every block, from the last search (for showing it).
     const std::vector<float>& strength_map() const { return strength_; }

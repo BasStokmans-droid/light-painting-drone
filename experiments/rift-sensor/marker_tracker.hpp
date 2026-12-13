@@ -48,11 +48,12 @@ class MarkerTracker {
     static constexpr double kSearchRadius = 30.0;    // and if it isn't there, this far
     static constexpr double kMaxRadius = 150.0;      // the circle never grows beyond this
     static constexpr double kSurpriseSpeed = 150.0;  // px/s a drone may speed up by while unseen
-    static constexpr double kStayNearS = 3.0;        // lost: this long only look near that place
-    static constexpr double kSmoothS = 0.05;         // its speed is smoothed over about this long
-    static constexpr double kMaxDarkS = 0.25;        // not seen for longer than this: lost
-    static constexpr double kMaxNoBlinkS = 0.75;     // not a single dark moment this long: a lamp
-    static constexpr int kMaxMissedBlinks = 3;       // bright through this many blinks: a lamp
+    static constexpr double kRecheckS = 0.5;      // how often to look for a blinking spot above it
+    static constexpr double kAboveFloor = 60.0;   // pixels above it to be the real marker
+    static constexpr double kSmoothS = 0.05;      // its speed is smoothed over about this long
+    static constexpr double kMaxDarkS = 0.25;     // not seen for longer than this: lost
+    static constexpr double kMaxNoBlinkS = 0.75;  // not a single dark moment this long: a lamp
+    static constexpr int kMaxMissedBlinks = 3;    // bright through this many blinks: a lamp
     static constexpr int kMaxMissedBlinksConfirmed = 12;  // the same once confirmed: 3 s
     static constexpr int kBlinksToConfirm = 2;
     static constexpr double kSearchEveryS = 0.1;   // how often the finder searches while lost
@@ -87,6 +88,7 @@ class MarkerTracker {
               Look& found) const;
     void start_following(double x, double y, double time_s);
     void drop(double time_s, bool not_blinking);
+    BeaconSpot find(double time_s);
 
     struct Avoid {
         double x = 0.0;
@@ -103,8 +105,6 @@ class MarkerTracker {
     double last_seen_s_ = 0.0;
     double seen_x_ = 0.0;  // where it was last seen
     double seen_y_ = 0.0;
-    BeaconFinder::Point sure_;  // where it was last seen while confirmed, and when
-    double sure_s_ = -kStayNearS;
     double vx_ = 0.0;  // how fast it moves, in pixels per second
     double vy_ = 0.0;
     double on_contrast_ = 0.0;  // its usual contrast while on

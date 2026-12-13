@@ -253,8 +253,8 @@ bool missed_blinks(int missed_in_a_row, bool keep) {
 
 // As the front sensor saw the flight of 2026-12-13: 50 pictures a second of which a quarter never
 // arrives and the rest up to 10 ms late, a marker of only 20 grey levels that flickers and floats
-// about slowly, a steady speck near it, and its own reflection in something low. For 40 s
-// it must hardly lose the marker, and never take the speck or the reflection for it.
+// about slowly, a steady speck near it, and its own light on the floor, bigger and brighter. For 40
+// s it must hardly lose the marker, and never take the speck or the reflection for it.
 bool faint_marker(unsigned seed, bool speck, bool reflection) {
     constexpr double kSeconds = 40.0;
     std::mt19937 random(seed);
@@ -286,7 +286,7 @@ bool faint_marker(unsigned seed, bool speck, bool reflection) {
             // Now and then hardly visible for one picture.
             const int brightness = flicker < 0.06 ? 7 : 14 + static_cast<int>(10.0 * flicker);
             add_disc(frame, mx, my, 5.0, brightness);
-            if (reflection && t > 4.0) add_disc(frame, mx - 130.0, my + 335.0, 7.0, 16);
+            if (reflection) add_disc(frame, mx - 130.0, my + 335.0, 20.0, 25);
         }
         tracker.add_frame(frame, t + late_s);
         if (t < 4.0) continue;
@@ -309,6 +309,34 @@ bool faint_marker(unsigned seed, bool speck, bool reflection) {
             .c_str(),
         ok ? "OK  " : "FAIL", 100.0 * blind / pictures, longest_blind_s, wrong,
         tracker.state().losses);
+    return ok;
+}
+
+// Picked up from the floor: the marker is gone for 2 s while its light on the floor blinks on, so
+// the tracker follows that. Back in view, 300 px higher, the marker must win within 3 s.
+bool picked_up() {
+    rift::MarkerTracker tracker;
+    Noise noise;
+    std::vector<unsigned char> frame(rift::kFrameSize);
+    bool fooled = false;
+    double back_s = -1.0;
+    for (int i = 0; i < 10 * 40; ++i) {
+        const double t = i / 40.0 + noise.next(3) / 1000.0;
+        for (auto& p : frame) p = static_cast<unsigned char>(5 + noise.next(2));
+        if (std::fmod(t + 10.0, 0.25) >= 0.05) {
+            if (t < 3.0) add_disc(frame, 545.0, 800.0, 5.0, 20);
+            if (t >= 3.0) add_disc(frame, 545.0, 815.0, 8.0, 25);
+            if (t >= 5.0) add_disc(frame, 560.0, 500.0, 5.0, 20);
+        }
+        tracker.add_frame(frame, t);
+        const rift::MarkerState& s = tracker.state();
+        if (t < 5.0) fooled = s.confirmed && s.y > 700.0;
+        if (back_s < 0.0 && t >= 5.0 && s.confirmed && s.y < 510.0) back_s = t - 5.0;
+    }
+    const bool ok = fooled && back_s > 0.0 && back_s < 3.0 && tracker.state().y < 510.0;
+    std::printf("%-46s %s: on the floor first: %s, on the marker after %.1f s\n",
+                "picked up, its light on the floor", ok ? "OK  " : "FAIL", fooled ? "yes" : "no",
+                back_s);
     return ok;
 }
 
@@ -351,5 +379,6 @@ int main(int argc, char**) {
         all = faint_marker(seed, true, false) && all;
         all = faint_marker(seed, true, true) && all;
     }
+    all = picked_up() && all;
     return all ? 0 : 1;
 }
