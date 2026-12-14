@@ -1,14 +1,15 @@
 # Light Painting Drone: project report
 
-**Author:** Bas Stokmans · **Status as of:** 2026-11-08
+**Author:** Bas Stokmans · **Status as of:** 2026-12-14
 
 A DJI Mini 2 that paints pictures in the air with a self-built RGBW light, steered by my own C++ engine.
 I started this project to show what I can do for a drone choreography role: turning an idea into motion and
 light, in C++ and Python, with safety and testing built in from the start.
 
-**Where it stands today.** The light, the simulator, the 3D viewer and the link from my laptop to the drone all
-work, and code can start and stop the motors with the drone on the ground. The drone has not yet flown under code
-control: that is the next test.
+**Where it stands today.** The drone draws. On 14 December it flew a complete 3D drawing about 2 m wide, indoors, in
+122 seconds, steered by two Oculus Rift sensors and with the light switching between the lines. Before that it wrote a
+word three times. The light still switches about 0.3 seconds too early, and the room limits the size. How that day went
+is in [the night the drone started to draw](story-2026-12-13.md).
 
 ## Status at a glance
 
@@ -135,13 +136,12 @@ cause, but only that one thing was tried, so this is not proven. The stick comma
 
 ## What comes next
 
-1. Run the first flight test: 30 cm sideways and back from code.
-2. Measure the drone's real delay and inertia, and put those values in the simulator.
-3. Steer ahead by the measured delay.
-4. Add a simulated camera with noise and delay, plus safety rules for a lost signal.
-5. Track the LED with a webcam in C++ (OpenCV) and close the loop.
-6. Learn between flights, following the paper above.
-7. Python tools: image to strokes, and timing to music.
+1. Switch the light as late as the drone is: about 0.3 seconds.
+2. Take the scale from the two sensors instead of from the calibration flight.
+3. Measure from how far the sensors still see the marker, and how exact they are there.
+4. One large drawing in a larger space.
+5. Learn between flights, following the paper above.
+6. Python tools: image to strokes, and timing to music.
 
 The step-by-step history is in [journey-log.md](journey-log.md).
 

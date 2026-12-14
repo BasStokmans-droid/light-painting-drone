@@ -4,10 +4,12 @@ A DJI Mini 2 that paints pictures in the air with a self-built RGBW light, steer
 then flown for real. A portfolio project for drone choreography.
 
 **Read the [project report](docs/project-report.md)** for the design, results and current status, or the
-[journey log](docs/journey-log.md) for the step-by-step story.
+[journey log](docs/journey-log.md) for the step-by-step story. Short on time? Read
+[the night the drone started to draw](docs/story-2026-12-13.md).
 
-**Status:** the light, simulator, 3D viewer and the laptop-to-drone link work. The drone has not yet flown under
-code control.
+**Status:** on 14 December 2026 the real drone flew a complete 3D drawing about 2 m wide, indoors, in 122 seconds, with
+the light switching between the lines. Two Oculus Rift sensors tell the code where the drone is. Next: switching the
+light exactly on time, and a larger space.
 
 ## Layout
 
