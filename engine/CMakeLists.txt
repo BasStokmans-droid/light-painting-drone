@@ -60,7 +60,7 @@ FetchContent_MakeAvailable(opencv)
 # Finding the LED in camera images. Separate from lpd_core, which stays free of OpenCV.
 add_library(lpd_tracking src/led_tracker.cpp src/hold_session.cpp src/calibration.cpp src/dark_predictor.cpp
     src/camera_list.cpp src/position_fusion.cpp src/motion_detector.cpp
-    src/led_lock.cpp src/rift_sim.cpp)
+    src/led_lock.cpp src/rift_sim.cpp src/recorded_box.cpp)
 target_include_directories(lpd_tracking PUBLIC include)
 # OpenCV built inside this project does not publish its header folders, so they are listed here.
 target_include_directories(lpd_tracking SYSTEM PUBLIC "${CMAKE_BINARY_DIR}" "${opencv_SOURCE_DIR}/include")

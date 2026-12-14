@@ -508,3 +508,37 @@ Caveats: the simulated drone holds home more steadily than the real one did (abo
 sideways). The box edges far from home are measured with home's scales, so they can be about 10 cm off.
 
 154 automated tests pass. They include both circles in the simulated room and the box and path checks.
+
+## 2026-12-12: the first full circles on the real drone, and a flight box that never recorded
+
+**Flown, indoors, on the two Rift sensors.** Both circles ran for their full 24 s and the drone went back to holding
+home: first the flat one, then the upright one. No round of either circle lost a marker or distrusted a sensor.
+
+| Circle | Distance from the line, average | At worst |
+|---|---|---|
+| Flat (right and forward) | 2.9 cm | 8.6 cm |
+| Upright (right and up) | 2.9 cm | 7.9 cm |
+
+These distances come from the same sensors and calibration that steered the drone, so they show how well it followed
+the circle it was told to fly, not the true size of that circle. Between and after the circles it held home within
+2.9 cm sideways, 1.9 cm in height and 1.6 cm forward (rms).
+
+What went less well:
+- The first calibration was refused. The left move came out almost three times as long as the right one (about 170
+  against 60 pixels). It went wrong in the air, not in the check; the cause is not known. The second try worked.
+- The new scales differ from those of 3 December: 15% for right and 32% for forward. The sensors or home may have
+  been in another place, or the calibration varies this much. Measuring the real circle would tell.
+- The front sensor (QQ) lost about a quarter of its pictures to incomplete transfers, the side sensor about 8%.
+- Twice, both sensors stopped for a moment with about 500 USB errors each, not during a circle. The likely cause is
+  moving the rift_view window, which pauses the program. Not fixed yet.
+- A dry run before the flight was mistaken for a live one: the calibration was refused, because nothing was sent.
+
+**The flight box from 11 December did not work, and was not used in this flight.** Reading the code again before
+recording one showed three mistakes:
+- It never recorded a point. Recording only ran while the code was in control, and B only started it when it wasn't.
+- It was saved in metres from home, but without where home was. With another home, the whole box would shift.
+- It skipped points beyond 80 cm from home, which cut off the corners that a circle needs.
+
+Now the box is kept as the sensors see it, in pixels, and placed around the home and calibration of that moment. A
+jump check skips reflections instead of the 80 cm limit. It is only right as long as the sensors are not moved.
+Tests only: the new recording has not been tried with the real sensors. 155 automated tests pass.

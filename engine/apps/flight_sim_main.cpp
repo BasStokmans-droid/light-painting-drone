@@ -13,7 +13,6 @@
 //   --cal-speed MPS, --cal-move S, --cal-settle S: the calibration flight's moves
 //   --seed N, --side-distance M, --side-height M, --front-distance M: change the simulated room
 //   --path FILE                   also fly this path (P), after the circles (see paths/)
-//   --box FILE                    with this flight box (as the tracker saves it)
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +29,6 @@
 #include <vector>
 
 #include "lpd/circle_path.hpp"
-#include "lpd/flight_box.hpp"
 #include "lpd/hold_session.hpp"
 #include "lpd/rift_sim.hpp"
 
@@ -40,8 +38,7 @@ struct Options {
     lpd::RiftSimParams sim;
     lpd::HoldSessionParams session{.with_side = true};
     int runs = 1;
-    std::optional<lpd::Show> path;      // --path FILE: also flown, after the circles
-    std::optional<lpd::FlightBox> box;  // --box FILE: the flight box
+    std::optional<lpd::Show> path;  // --path FILE: also flown, after the circles
 };
 
 bool parse(int argc, char** argv, Options& options) {
@@ -71,14 +68,11 @@ bool parse(int argc, char** argv, Options& options) {
             options.sim.drone.gust_mps = options.sim.drone.gust_mps * value;
         } else if (arg == "--runs" && number(value)) {
             options.runs = static_cast<int>(value);
-        } else if ((arg == "--path" || arg == "--box") && i + 1 < argc) {
+        } else if (arg == "--path" && i + 1 < argc) {
             std::ifstream file(argv[++i]);
             const std::string text{std::istreambuf_iterator<char>(file), {}};
-            if (arg == "--path")
-                options.path = lpd::path_from_text(text);
-            else
-                options.box = lpd::flight_box_from_text(text);
-            if (!file || (arg == "--path" ? !options.path : !options.box)) {
+            options.path = lpd::path_from_text(text);
+            if (!file || !options.path) {
                 std::cerr << "Could not read " << argv[i] << "\n";
                 return false;
             }
@@ -124,11 +118,8 @@ struct PathResult {
 
 class Flight {
   public:
-    Flight(const lpd::RiftSimParams& params, const lpd::HoldSessionParams& session,
-           const std::optional<lpd::FlightBox>& box, bool print)
-        : sim_(params), session_(session), print_(print) {
-        if (box) session_.set_box(*box);
-    }
+    Flight(const lpd::RiftSimParams& params, const lpd::HoldSessionParams& session, bool print)
+        : sim_(params), session_(session), print_(print) {}
 
     // Waits, steering, for this many seconds, or until the stage changes if until_stage_changes.
     void fly(double seconds, bool until_stage_changes = false) {
@@ -288,7 +279,7 @@ int main(int argc, char** argv) {
         lpd::RiftSimParams params = options.sim;
         params.seed = options.sim.seed + static_cast<unsigned>(run);
         params.drone.seed = params.seed;
-        Flight flight(params, options.session, options.box, print);
+        Flight flight(params, options.session, print);
         if (!flight.calibrate()) continue;
         ++calibrated;
         const double error = flight.calibration_error_percent(params);

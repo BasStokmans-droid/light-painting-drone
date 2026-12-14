@@ -32,11 +32,12 @@ control: that is the next test.
 | Moving the drone from code | Works on hardware | 8 nudges right, each seen by the camera as a sideways move in the same direction; the distance in centimetres is not measured yet |
 | Holding the drone at home with the camera, sideways | Works on hardware, indoors | Back within 20 px of home 1.3 to 1.8 s after each nudge; then held within -21 to +29 px, longest 39 s. Without the hold it drifted up to 400 px |
 | Second camera from the side | Works by hand, LED only | Both cameras at 30 fps; the side camera saw the LED in 31% of frames, so it needs another marker |
-| Circle around home, upright and flat, on the two Rift sensors | Half a circle on hardware, indoors | Both circles followed their path to within 5 to 8 cm for about 11 s, then the height check stopped them (a false alarm, see the journey log). The first try climbed about 1.5 m when the front sensor followed another spot |
+| Circle around home, upright and flat, on the two Rift sensors | Works on hardware, indoors | 12 Dec: both flown in full, 24 s each, 2.9 cm from the line on average and 8.6 cm at worst, measured by the sensors that steer it. On 3 Dec a false height alarm stopped both halfway |
 | Calibration flight (C) from home, hold from the moment the code takes over | Works on hardware, indoors | Calibrated in both sensors, then held home steadily |
-| Safety checks against a sensor following the wrong spot (jumps, fence, height) | Tried on hardware; changed since, tests only | In flight the height check wrongly stopped both circles (perspective) and the jump check refused the real marker for up to 12 s. Both fixed in tests; not flown yet |
+| Safety checks against a sensor following the wrong spot (jumps, fence, height) | Flown on hardware | On 3 Dec they wrongly stopped both circles. With the fixes, no false alarm during either circle on 12 Dec; no real wrong spot to catch in that flight |
 | Simulated Rift room, fitted to the flight of 3 Dec | Works, simulation only | Reproduces the height alarm of 3 Dec. Calm air: 30 of 30 circles and paths finish, within 4.5 cm. Gusty air: 91 of 114, limited by the calibration (18% off on average) |
-| Flight box (B) and paths from a file (P) | Works, simulation only | The upright 40 cm square, drawn to within 3 cm in calm simulated air; 154 automated tests pass; not flown yet |
+| Paths from a file (P) | Works, simulation only | The upright 40 cm square, drawn to within 3 cm in calm simulated air; not flown yet |
+| Flight box (B): the space the drone may use | Tests only | The first version never recorded a point; rewritten on 12 Dec, not tried with the real sensors yet |
 | Camera calibration, up/down and forward/back hold, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |
 
 ## How the system works

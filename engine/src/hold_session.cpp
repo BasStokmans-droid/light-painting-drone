@@ -41,18 +41,6 @@ bool HoldSession::start_calibration(double now_s, const std::optional<PixelOffse
     return true;
 }
 
-std::optional<BoxPoint> HoldSession::where(const std::optional<PixelOffset>& front,
-                                           const std::optional<PixelOffset>& side) const {
-    if (!calibration_ || !front) return std::nullopt;
-    BoxPoint point{.right_m = front->x_px / calibration_->right.px_per_m,
-                   .up_m = front->y_px / calibration_->up.px_per_m};
-    if (params_.with_side) {
-        if (!side || !calibration_->forward) return std::nullopt;
-        point.forward_m = side->x_px / calibration_->forward->px_per_m;
-    }
-    return point;
-}
-
 std::string HoldSession::path_refusal(const Show& path, bool needs_side) const {
     if (stage_ != HoldStage::kHolding) return "not holding home";
     if (path.waypoints.size() < 2) return "the path has fewer than two points";
