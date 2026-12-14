@@ -1,5 +1,6 @@
 #include "lpd/udp_sender.hpp"
 
+#include <array>
 #include <stdexcept>
 
 #ifdef _WIN32
@@ -9,6 +10,7 @@
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -59,6 +61,13 @@ UdpSender::UdpSender(const std::string& ipv4_address, std::uint16_t port)
     if (inet_pton(AF_INET, ipv4_address.c_str(), &impl_->target.sin_addr) != 1) {
         throw std::invalid_argument("not an IPv4 address: " + ipv4_address);
     }
+    // Non-blocking: receive() must never hold up the steering loop.
+#ifdef _WIN32
+    u_long non_blocking = 1;
+    ioctlsocket(impl_->socket, FIONBIO, &non_blocking);
+#else
+    fcntl(impl_->socket, F_SETFL, fcntl(impl_->socket, F_GETFL, 0) | O_NONBLOCK);
+#endif
 }
 
 UdpSender::~UdpSender() = default;
@@ -72,6 +81,13 @@ void UdpSender::send(const std::string& message) {
 #else
     sendto(impl_->socket, message.data(), message.size(), 0, address, sizeof(impl_->target));
 #endif
+}
+
+std::optional<std::string> UdpSender::receive() {
+    std::array<char, 2048> buffer{};
+    const auto length = recv(impl_->socket, buffer.data(), static_cast<int>(buffer.size()), 0);
+    if (length <= 0) return std::nullopt;  // nothing waiting (or an error: also nothing)
+    return std::string(buffer.data(), static_cast<std::size_t>(length));
 }
 
 }  // namespace lpd

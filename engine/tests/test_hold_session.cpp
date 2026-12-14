@@ -3,6 +3,7 @@
 #include <numbers>
 
 #include "fake_sensor_drone.hpp"
+#include "lpd/flight_space.hpp"
 #include "lpd/hold_session.hpp"
 #include "lpd/rift_sim.hpp"
 
@@ -27,6 +28,12 @@ lpd::HoldSession holding(bool with_side = true) {
 bool start_at_home(lpd::HoldSession& session, double now_s, lpd::CirclePlane plane) {
     session.update(now_s, lpd::PixelOffset{}, lpd::PixelOffset{});
     return session.start_circle(now_s, plane);
+}
+
+// The same, then a straight line of 60 cm to the left in 10 s.
+void fly_left(lpd::HoldSession& session, double now_s) {
+    session.update(now_s, lpd::PixelOffset{}, lpd::PixelOffset{});
+    ASSERT_TRUE(session.start_path(now_s, *lpd::path_from_text("0 0 0 0\n10 -0.6 0 0\n")));
 }
 
 }  // namespace
@@ -146,6 +153,25 @@ TEST(HoldSession, FollowsAFlatCircleWithTheSideSensor) {
     EXPECT_NEAR(command.right_mps, -kTopSpeed, 0.002);
     EXPECT_NEAR(command.forward_mps, 0.0, 0.002);
     EXPECT_EQ(command.up_mps, 0.0);
+}
+
+TEST(HoldSession, ALitLineHardlyWaitsForTheDrone) {
+    // 10 s to the left while the drone stays 6 cm behind the point: that is steady enough to draw,
+    // but in the dark the path waits until the drone is back.
+    const auto seconds_for = [](const char* path) {
+        auto session = holding();
+        session.update(10.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+        EXPECT_TRUE(session.start_path(10.0, *lpd::path_from_text(path)));
+        double now_s = 10.0;
+        while (session.stage() == lpd::HoldStage::kFollowing && now_s < 100.0) {
+            now_s += 0.03;
+            const double left_m = std::max(0.0, 0.06 * session.path_time_s() - 0.055);
+            session.update(now_s, lpd::PixelOffset{200.0 * left_m, 0.0}, lpd::PixelOffset{});
+        }
+        return now_s - 10.0;
+    };
+    EXPECT_NEAR(seconds_for("0 0 0 0 0 0 0 255\n10 -0.6 0 0 0 0 0 255\n"), 10.0, 0.2);
+    EXPECT_GT(seconds_for("0 0 0 0\n10 -0.6 0 0\n"), 15.0);
 }
 
 TEST(HoldSession, LosingTheMarkerForLongStopsTheCircle) {
@@ -285,10 +311,12 @@ TEST(HoldSession, ABriefLossFliesTheCirclesOwnSpeed) {
     auto session = holding();
     start_at_home(session, 10.0, lpd::CirclePlane::kVertical);
     // 3 s in, the front sensor loses the marker for half a second: still circling, at the
-    // point's own speed.
+    // point's own speed. The side sensor sees the drone at the height it should have.
     session.update(13.0, lpd::PixelOffset{}, lpd::PixelOffset{});
-    const auto command = session.update(13.5, std::nullopt, lpd::PixelOffset{});
     const auto point = lpd::circle_point({}, 3.5);
+    const double side_up_px_per_m = test::FakeSensorDrone{}.true_calibration().side_up->px_per_m;
+    const auto command = session.update(13.5, std::nullopt,
+                                        lpd::PixelOffset{0.0, point.second_m * side_up_px_per_m});
     EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);
     EXPECT_NEAR(command.right_mps, point.first_mps, 0.002);
     EXPECT_NEAR(command.up_mps, point.second_mps, 0.002);
@@ -302,8 +330,8 @@ TEST(HoldSession, ALongerLossPausesTheCircle) {
     lpd::HoldCommand last;
     for (double t = 13.02; t < 16.0; t += 0.02) last = session.update(t, std::nullopt, {});
     EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);
-    EXPECT_EQ(last.right_mps, 0.0);
-    EXPECT_EQ(last.up_mps, 0.0);
+    EXPECT_NEAR(last.right_mps, 0.0, 0.001);
+    EXPECT_NEAR(last.up_mps, 0.0, 0.001);
     // Back: the circle goes on from about 4 s in (1 s of coasting), not from 6 s.
     const auto at_4s = lpd::circle_point({}, 4.0);
     const auto command =
@@ -331,15 +359,15 @@ TEST(HoldSession, FliesBothCirclesInTheSimulatedRoom) {
     ASSERT_TRUE(session.calibration().has_value()) << session.calibrator().failure();
     for (const auto plane : {lpd::CirclePlane::kVertical, lpd::CirclePlane::kHorizontal}) {
         fly(5.0);
-        const double start_s = sim.time_s();
-        ASSERT_TRUE(session.start_circle(start_s, plane));
+        ASSERT_TRUE(session.start_circle(sim.time_s(), plane));
         double worst_m = 0.0;
         while (session.stage() == lpd::HoldStage::kFollowing) {
             sim.step(session.update(sim.time_s(), sim.front(), sim.side()));
-            const auto want = lpd::circle_point({}, sim.time_s() - start_s);
             const auto& at = sim.position_m();
             const double second = plane == lpd::CirclePlane::kVertical ? at.z : at.y;
-            worst_m = std::max(worst_m, std::hypot(at.x - want.first_m, second - want.second_m));
+            // Off the circle itself, not off its clock: the path waits for the drone.
+            const double radius_m = lpd::CircleParams{}.radius_m;
+            worst_m = std::max(worst_m, std::abs(std::hypot(at.x + radius_m, second) - radius_m));
         }
         EXPECT_EQ(session.path_end(), "circle done");
         EXPECT_LT(worst_m, 0.08);
@@ -347,26 +375,27 @@ TEST(HoldSession, FliesBothCirclesInTheSimulatedRoom) {
 }
 
 TEST(HoldSession, ACircleThatDoesNotFitTheFlightBoxDoesNotStart) {
-    // The upright circle reaches 60 cm left of home: with 15 cm to spare, it needs 75 cm.
+    // The upright circle reaches 60 cm left of home: with 10 cm to spare, it needs 70 cm.
     auto session = holding();
     session.set_box({{-0.5, -1.0, -1.0}, {1.0, 1.0, 1.0}});
     EXPECT_FALSE(start_at_home(session, 10.0, lpd::CirclePlane::kVertical));
-    EXPECT_EQ(session.path_end(), "circle not started: it does not fit in the flight box");
+    EXPECT_EQ(session.path_end(),
+              "circle not started: home is 20 cm too close to the right wall for it");
     session.set_box({{-0.8, -1.0, -1.0}, {1.0, 1.0, 1.0}});
     EXPECT_TRUE(start_at_home(session, 20.0, lpd::CirclePlane::kVertical));
 }
 
 TEST(HoldSession, NeverSteersTowardsAFlightBoxEdge) {
-    // Six seconds into a circle the point moves left. At 26 cm left of home the drone would
-    // follow it, but with the box's left edge at 40 cm it is within 15 cm of it: no more left.
+    // Halfway a line to the left the point moves on. At 26 cm left of home the drone would
+    // follow it, but with the box's left edge at 35 cm it is within 10 cm of it: no more left.
     const lpd::PixelOffset at_26cm_left{52.0, 0.0};
     auto free = holding();
-    start_at_home(free, 10.0, lpd::CirclePlane::kVertical);
-    EXPECT_LT(free.update(16.0, at_26cm_left, lpd::PixelOffset{}).right_mps, 0.0);
+    fly_left(free, 10.0);
+    EXPECT_LT(free.update(14.5, at_26cm_left, lpd::PixelOffset{}).right_mps, 0.0);
     auto boxed = holding();
-    start_at_home(boxed, 10.0, lpd::CirclePlane::kVertical);
-    boxed.set_box({{-0.4, -1.0, -1.0}, {1.0, 1.0, 1.0}});
-    EXPECT_EQ(boxed.update(16.0, at_26cm_left, lpd::PixelOffset{}).right_mps, 0.0);
+    fly_left(boxed, 10.0);
+    boxed.set_box({{-0.35, -1.0, -1.0}, {1.0, 1.0, 1.0}});
+    EXPECT_EQ(boxed.update(14.5, at_26cm_left, lpd::PixelOffset{}).right_mps, 0.0);
 }
 
 // A straight line 20 cm right and back, at 5 cm/s.
@@ -417,10 +446,90 @@ TEST(PathText, ReadsPointsAndSkipsNotes) {
 }
 
 TEST(HoldSession, TheCalibrationStaysInsideTheFlightBox) {
-    // The first calibration move goes right; the box's right edge is 10 cm from home, within
-    // the 15 cm margin already: no speed right.
+    // The first calibration move goes right; the box's right edge is 8 cm from home, within
+    // the 10 cm margin already: no speed right.
     auto session = holding();
-    session.set_box({{-1.0, -1.0, -1.0}, {0.1, 1.0, 1.0}});
+    session.set_box({{-1.0, -1.0, -1.0}, {0.08, 1.0, 1.0}});
     ASSERT_TRUE(session.start_calibration(0.0, lpd::PixelOffset{}, lpd::PixelOffset{}));
     EXPECT_EQ(session.update(0.1, lpd::PixelOffset{}, lpd::PixelOffset{}).right_mps, 0.0);
+    // A move cut short would measure a wrong scale, so it stops and keeps the old calibration.
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kHolding);
+    EXPECT_EQ(session.calibrator().failure(),
+              "a wall cut a move short: put home farther from the walls");
+}
+
+TEST(HoldSession, BelievesWhereBothSensorsTogetherPutTheDrone) {
+    // 26 cm left of home by the front picture alone, which would be too close to the wall, but
+    // both sensors together say the wall is still 35 cm away: it may steer on.
+    const lpd::PixelOffset at_26cm_left{52.0, 0.0};
+    auto session = holding();
+    fly_left(session, 10.0);
+    session.set_box({{-0.35, -1.0, -1.0}, {1.0, 1.0, 1.0}});
+    session.set_place(lpd::BoxPoint{});
+    EXPECT_LT(session.update(14.5, at_26cm_left, lpd::PixelOffset{}).right_mps, 0.0);
+}
+
+TEST(HoldSession, PushesBackInFromBeyondAWall) {
+    auto session = holding();
+    start_at_home(session, 10.0, lpd::CirclePlane::kVertical);
+    session.set_box({{-1.0, -1.0, -1.0}, {1.0, 1.0, 1.0}});
+    const auto right_at = [&](double now_s, const lpd::BoxPoint& place) {
+        session.set_place(place);
+        return session.update(now_s, lpd::PixelOffset{}, lpd::PixelOffset{}).right_mps;
+    };
+    EXPECT_NEAR(right_at(10.1, {1.2, 0.0, 0.0}), -0.15, 1e-9);  // past the wall: back, at most
+    EXPECT_NEAR(right_at(10.2, {-1.2, 0.0, 0.0}), 0.15, 1e-9);  // and from the other side
+    EXPECT_NEAR(right_at(10.3, {5.0, 0.0, 0.0}), 0.0, 1e-3);    // that far outside isn't the drone
+}
+
+TEST(HoldSession, TheWallsReplaceTheFenceAroundHome) {
+    // 1 m from home: past the fence, but inside the marked space.
+    auto session = holding();
+    session.set_box({{-2.0, -2.0, -2.0}, {2.0, 2.0, 2.0}});
+    session.set_place(lpd::BoxPoint{1.0, 0.0, 0.0});
+    for (double now_s = 10.0; now_s < 12.0; now_s += 0.1)
+        session.update(now_s, lpd::PixelOffset{-200.0, 0.0}, lpd::PixelOffset{});
+    EXPECT_TRUE(session.caution().empty()) << session.caution();
+}
+
+TEST(HoldSession, ThePathSwitchesTheLightJustBeforeItsPoints) {
+    auto session = holding();
+    session.update(10.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+    const auto path = lpd::path_from_text("0 0 0 0 0 0 0 0\n1 0 0 0 255 0 0 9\n3 0 0 0 0 0 0 0\n");
+    ASSERT_TRUE(path && path->has_light());
+    ASSERT_TRUE(session.start_path(10.0, *path)) << session.path_end();
+    const auto light_at = [&](double now_s) {
+        session.update(now_s, lpd::PixelOffset{}, lpd::PixelOffset{});
+        return session.path_light();
+    };
+    EXPECT_TRUE(light_at(10.8).is_off());
+    // A colour needs a moment to reach the light.
+    EXPECT_EQ(light_at(10.98), (lpd::Rgbw{.r = 255, .w = 9}));
+    EXPECT_TRUE(light_at(13.1).is_off());  // the path is done: dark
+}
+
+TEST(HoldSession, AStoppedPathSaysHowFarItCame) {
+    auto session = holding();
+    session.update(10.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+    // Waits at home for 20 s: nothing to fall behind on.
+    const auto path = lpd::path_from_text("0 0 0 0 0 0 0 0\n20 0 0 0 0 0 0 0\n");
+    ASSERT_TRUE(path && session.start_path(10.0, *path)) << session.path_end();
+    for (double now_s = 10.0; now_s <= 18.0; now_s += 0.02)
+        session.update(now_s, lpd::PixelOffset{}, lpd::PixelOffset{});
+    session.stop_path();
+    EXPECT_NEAR(session.path_time_s(), 8.0, 0.05);
+    // And what is left of it can be flown from home.
+    EXPECT_TRUE(session.start_path(18.0, lpd::rest_of(*path, session.path_time_s())))
+        << session.path_end();
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);
+}
+
+TEST(HoldSession, ThePathWaitsForADroneThatStaysBehind) {
+    // The point goes 10 cm/s to the right for 5 s, but the drone stays at home.
+    auto session = holding();
+    session.update(10.0, lpd::PixelOffset{}, lpd::PixelOffset{});
+    ASSERT_TRUE(session.start_path(10.0, *lpd::path_from_text("0 0 0 0\n5 0.5 0 0\n")));
+    for (double now_s = 10.02; now_s < 17.0; now_s += 0.02)
+        session.update(now_s, lpd::PixelOffset{}, lpd::PixelOffset{});
+    EXPECT_EQ(session.stage(), lpd::HoldStage::kFollowing);  // by the clock it would be done
 }

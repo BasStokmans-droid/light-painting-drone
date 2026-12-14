@@ -379,7 +379,7 @@ class Trail {
 }
 
 // A soft round dot that fades to transparent: the shape of each light point.
-function makeGlowTexture(): THREE.Texture {
+export function makeGlowTexture(): THREE.Texture {
   const size = 64;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;

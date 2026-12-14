@@ -13,9 +13,11 @@ bool MarkerTracker::look(const std::vector<unsigned char>& frame, double cx, dou
     const int top = std::max(0, static_cast<int>(cy - radius));
     const int bottom = std::min(kHeight - 1, static_cast<int>(cy + radius));
     if (left > right || top > bottom) return false;
+    // Without the lights that stay on: they can not be the marker, and one right next to it would
+    // hide its blinks.
     const auto pixel = [&](int x, int y) {
-        return static_cast<int>(
-            frame[static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)]);
+        const auto i = static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x);
+        return std::max(0, static_cast<int>(frame[i]) - std::min(steady_[i], darkest_[i]));
     };
 
     // The surroundings: the middle value (median) of the circle's pixels. A few bright pixels of
@@ -118,20 +120,39 @@ void MarkerTracker::drop(double time_s, bool not_blinking) {
     }
 }
 
+// The finder, skipping the places of rejected lamps.
+BeaconSpot MarkerTracker::find(double time_s) {
+    last_search_s_ = time_s;
+    std::erase_if(avoid_, [&](const Avoid& a) { return a.until_s < time_s; });
+    std::vector<BeaconFinder::Point> skip;
+    for (const Avoid& a : avoid_) skip.push_back({a.x, a.y});
+    return finder_.find(skip);
+}
+
 void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double time_s) {
     finder_.add_frame(frame, time_s);
     debug_ = Debug{};
 
+    // The darkest every pixel has been in the last 3 to 6 seconds. The marker goes dark 4 times a
+    // second, so what is left is the light that stays on.
+    if (time_s - steady_start_s_ > kSteadyS) {
+        steady_ = darkest_;
+        darkest_ = frame;
+        steady_start_s_ = time_s;
+    }
+    std::ranges::transform(darkest_, frame, darkest_.begin(),
+                           [](unsigned char a, unsigned char b) { return std::min(a, b); });
+
     // 1. Find: while not following anything, let the finder search ten times a second.
     if (state_.status == MarkerStatus::searching) {
         if (time_s - last_search_s_ < kSearchEveryS) return;
-        last_search_s_ = time_s;
-        std::erase_if(avoid_, [&](const Avoid& a) { return a.until_s < time_s; });
-        std::vector<BeaconFinder::Point> skip;
-        for (const Avoid& a : avoid_) skip.push_back({a.x, a.y});
-        const BeaconSpot spot = finder_.find(skip);
+        const BeaconSpot spot = find(time_s);
         if (!spot.found) return;
         start_following(spot.x, spot.y, time_s);
+    } else if (time_s - last_search_s_ >= kRecheckS) {
+        // Following, but does something blink higher up? Then this is its light on the floor.
+        const BeaconSpot spot = find(time_s);
+        if (spot.found && spot.y < state_.y - kAboveFloor) start_following(spot.x, spot.y, time_s);
     }
     const bool was_seen = state_.status == MarkerStatus::seen;
 
@@ -185,14 +206,14 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
         Look found;
         const double near_radius = kNearRadius + 0.25 * speed * unseen_s;
         bool seen = look(frame, px, py, near_radius, found) && found.contrast >= kMinContrast;
-        if (!seen && unseen_s > kBlinkDarkS + 0.02) {
+        // A confirmed marker never jumps to another spot: a faint one can be missing from a few
+        // pictures, and the nearest speck was then taken for it. If it stays away it is lost, and
+        // the finder only takes what blinks.
+        if (!seen && !state_.confirmed && unseen_s > kBlinkDarkS + 0.02) {
             seen = look(frame, px, py, radius, found) && found.contrast >= kMinContrast;
             // Found again, but away from where it should be: it may be something else (a lamp
             // nearby). It has to prove it blinks again before it counts.
-            if (seen) {
-                confirmed_blinks_ = 0;
-                state_.confirmed = false;
-            }
+            if (seen) confirmed_blinks_ = 0;
         }
         debug_.look_contrast = seen ? found.contrast : 0.0;
         if (!seen && was_seen) {
@@ -217,9 +238,11 @@ void MarkerTracker::add_frame(const std::vector<unsigned char>& frame, double ti
         if (seen) {
             const double since = time_s - last_seen_s_;
             if (since > 0.0 && since < kMaxDarkS) {
-                // Its speed: how far it moved since it was last seen, smoothed a little.
-                vx_ = 0.5 * vx_ + 0.5 * (found.x - seen_x_) / since;
-                vy_ = 0.5 * vy_ + 0.5 * (found.y - seen_y_) / since;
+                // Its speed, smoothed over time and not per picture: two pictures can arrive almost
+                // together, and then a pixel of noise looks like hundreds of pixels a second. On
+                // 2026-12-13 that put the marker outside the picture after a blink.
+                vx_ += (found.x - seen_x_ - vx_ * since) / (since + kSmoothS);
+                vy_ += (found.y - seen_y_ - vy_ * since) / (since + kSmoothS);
             }
             on_contrast_ =
                 on_contrast_ == 0.0 ? found.contrast : 0.9 * on_contrast_ + 0.1 * found.contrast;

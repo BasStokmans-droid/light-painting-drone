@@ -15,8 +15,8 @@
 // real blinks at the right moments; a spot that stays bright through three expected blinks is a
 // lamp: it is dropped and the finder skips that place for a while. A confirmed marker may miss
 // twelve (3 s): a blink can be missed for other reasons, like a lost picture or other infrared
-// light right next to it. If it is found again away from where it should be, it is no longer
-// confirmed and has to prove itself again, so a lamp it slid onto gets no such grace.
+// light right next to it. It never jumps to a spot away from where it should be: it is lost then,
+// and the finder has to find something that blinks.
 
 #include <vector>
 
@@ -47,10 +47,14 @@ class MarkerTracker {
     static constexpr double kNearRadius = 15.0;      // pixels around the predicted spot: first look
     static constexpr double kSearchRadius = 30.0;    // and if it isn't there, this far
     static constexpr double kMaxRadius = 150.0;      // the circle never grows beyond this
-    static constexpr double kSurpriseSpeed = 600.0;  // px/s it may have sped up by while unseen
-    static constexpr double kMaxDarkS = 0.25;        // not seen for longer than this: lost
-    static constexpr double kMaxNoBlinkS = 0.75;     // not a single dark moment this long: a lamp
-    static constexpr int kMaxMissedBlinks = 3;       // bright through this many blinks: a lamp
+    static constexpr double kSurpriseSpeed = 150.0;  // px/s a drone may speed up by while unseen
+    static constexpr double kRecheckS = 0.5;     // how often to look for a blinking spot above it
+    static constexpr double kAboveFloor = 60.0;  // pixels above it to be the real marker
+    static constexpr double kSmoothS = 0.05;     // its speed is smoothed over about this long
+    static constexpr double kSteadyS = 3.0;  // lit this long without a dark moment: not the marker
+    static constexpr double kMaxDarkS = 0.25;     // not seen for longer than this: lost
+    static constexpr double kMaxNoBlinkS = 0.75;  // not a single dark moment this long: a lamp
+    static constexpr int kMaxMissedBlinks = 3;    // bright through this many blinks: a lamp
     static constexpr int kMaxMissedBlinksConfirmed = 12;  // the same once confirmed: 3 s
     static constexpr int kBlinksToConfirm = 2;
     static constexpr double kSearchEveryS = 0.1;   // how often the finder searches while lost
@@ -85,6 +89,7 @@ class MarkerTracker {
               Look& found) const;
     void start_following(double x, double y, double time_s);
     void drop(double time_s, bool not_blinking);
+    BeaconSpot find(double time_s);
 
     struct Avoid {
         double x = 0.0;
@@ -93,6 +98,10 @@ class MarkerTracker {
     };
 
     BeaconFinder finder_;
+    // The darkest every pixel has been: in the stretch before this one, and since steady_start_s_.
+    std::vector<unsigned char> steady_ = std::vector<unsigned char>(kFrameSize, 255);
+    std::vector<unsigned char> darkest_ = std::vector<unsigned char>(kFrameSize, 255);
+    double steady_start_s_ = 0.0;
     MarkerState state_;
     Debug debug_;
     std::vector<Avoid> avoid_;  // places of rejected lamps, skipped by the finder for a while

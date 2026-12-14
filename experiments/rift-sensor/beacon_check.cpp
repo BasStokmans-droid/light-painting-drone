@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <format>
+#include <random>
 #include <vector>
 
 #include "beacon_finder.hpp"
@@ -250,6 +251,127 @@ bool missed_blinks(int missed_in_a_row, bool keep) {
     return ok;
 }
 
+// As the front sensor saw the flight of 2026-12-13: 50 pictures a second of which a quarter never
+// arrives and the rest up to 10 ms late, a marker of only 20 grey levels that flickers and floats
+// about slowly, a steady speck near it, and its own light on the floor, bigger and brighter. For 40
+// s it must hardly lose the marker, and never take the speck or the reflection for it.
+bool faint_marker(unsigned seed, bool speck, bool reflection) {
+    constexpr double kSeconds = 40.0;
+    std::mt19937 random(seed);
+    std::uniform_real_distribution<double> chance(0.0, 1.0);
+    rift::MarkerTracker tracker;
+    Noise noise;
+    std::vector<unsigned char> frame(rift::kFrameSize);
+    int blind = 0;
+    int wrong = 0;
+    int pictures = 0;
+    double longest_blind_s = 0.0;
+    double last_right_s = 4.0;
+    double flown_s = 0.0;
+    double last_t = 0.0;
+    for (int i = 0; i < static_cast<int>(kSeconds * 50.0); ++i) {
+        const double t = i / 50.0;
+        // Now and then a picture waits, and arrives together with the next one.
+        const double late_s = chance(random) < 0.2 ? 0.0195 : 0.010 * chance(random);
+        const double flicker = chance(random);
+        if (chance(random) < 0.26) continue;  // never arrived
+        // Found while still on the floor. Lost: the drone waits in place.
+        if (t > 4.0 && tracker.state().confirmed) flown_s += t - last_t;
+        last_t = t;
+        const double mx = 620.0 + 80.0 * std::sin(0.9 * flown_s) + 6.0 * std::sin(5.0 * flown_s);
+        const double my = 490.0 + 15.0 * std::sin(0.6 * flown_s);
+        for (auto& p : frame) p = static_cast<unsigned char>(5 + noise.next(2));
+        if (speck) add_disc(frame, 740.0, 500.0, 3.0, 14);
+        if (std::fmod(t + 10.0, 0.25) >= 0.05) {
+            // Now and then hardly visible for one picture.
+            const int brightness = flicker < 0.06 ? 7 : 14 + static_cast<int>(10.0 * flicker);
+            add_disc(frame, mx, my, 5.0, brightness);
+            if (reflection) add_disc(frame, mx - 130.0, my + 335.0, 20.0, 25);
+        }
+        tracker.add_frame(frame, t + late_s);
+        if (t < 4.0) continue;
+        ++pictures;
+        const rift::MarkerState& s = tracker.state();
+        const bool right = std::hypot(s.x - mx, s.y - my) < 20.0;
+        if (s.confirmed && right) {
+            last_right_s = t;
+        } else {
+            ++blind;
+            if (s.confirmed) ++wrong;
+            longest_blind_s = std::max(longest_blind_s, t - last_right_s);
+        }
+    }
+    const bool ok = blind <= pictures / 10 && wrong == 0 && longest_blind_s < 2.5;
+    std::printf(
+        "%-46s %s: without it %.1f%% of the time, %.1f s at most, %d pictures on a wrong "
+        "spot, lost %d times\n",
+        std::format("flight {}{}{}", seed, speck ? ", speck" : "", reflection ? ", reflection" : "")
+            .c_str(),
+        ok ? "OK  " : "FAIL", 100.0 * blind / pictures, longest_blind_s, wrong,
+        tracker.state().losses);
+    return ok;
+}
+
+// Picked up from the floor: the marker is gone for 2 s while its light on the floor blinks on, so
+// the tracker follows that. Back in view, 300 px higher, the marker must win within 3 s.
+bool picked_up() {
+    rift::MarkerTracker tracker;
+    Noise noise;
+    std::vector<unsigned char> frame(rift::kFrameSize);
+    bool fooled = false;
+    double back_s = -1.0;
+    for (int i = 0; i < 10 * 40; ++i) {
+        const double t = i / 40.0 + noise.next(3) / 1000.0;
+        for (auto& p : frame) p = static_cast<unsigned char>(5 + noise.next(2));
+        if (std::fmod(t + 10.0, 0.25) >= 0.05) {
+            if (t < 3.0) add_disc(frame, 545.0, 800.0, 5.0, 20);
+            if (t >= 3.0) add_disc(frame, 545.0, 815.0, 8.0, 25);
+            if (t >= 5.0) add_disc(frame, 560.0, 500.0, 5.0, 20);
+        }
+        tracker.add_frame(frame, t);
+        const rift::MarkerState& s = tracker.state();
+        if (t < 5.0) fooled = s.confirmed && s.y > 700.0;
+        if (back_s < 0.0 && t >= 5.0 && s.confirmed && s.y < 510.0) back_s = t - 5.0;
+    }
+    const bool ok = fooled && back_s > 0.0 && back_s < 3.0 && tracker.state().y < 510.0;
+    std::printf("%-46s %s: on the floor first: %s, on the marker after %.1f s\n",
+                "picked up, its light on the floor", ok ? "OK  " : "FAIL", fooled ? "yes" : "no",
+                back_s);
+    return ok;
+}
+
+// Hovering for 20 s with a light that stays on right next to it, then flying away from it.
+bool next_to_a_steady_light() {
+    std::mt19937 random(3);
+    std::uniform_real_distribution<double> chance(0.0, 1.0);
+    rift::MarkerTracker tracker;
+    Noise noise;
+    std::vector<unsigned char> frame(rift::kFrameSize);
+    int blind = 0;
+    int pictures = 0;
+    double off = 0.0;
+    for (int i = 0; i < 25 * 50; ++i) {
+        const double t = i / 50.0;
+        if (chance(random) < 0.2) continue;  // never arrived
+        const double mx = 587.0 + 6.0 * std::sin(0.8 * t) + 80.0 * std::max(0.0, t - 20.0);
+        for (auto& p : frame) p = static_cast<unsigned char>(5 + noise.next(2));
+        add_disc(frame, 589.0, 497.0, 4.0, 16);
+        if (std::fmod(t + 10.0, 0.25) >= 0.05) add_disc(frame, mx, 491.0, 5.0, 20);
+        tracker.add_frame(frame, t);
+        const rift::MarkerState& s = tracker.state();
+        if (t < 4.0) continue;
+        ++pictures;
+        off = std::hypot(s.x - mx, s.y - 491.0);
+        if (!s.confirmed || off > 20.0) ++blind;
+    }
+    const bool ok = blind <= pictures / 20 && off < 20.0;
+    std::printf(
+        "%-46s %s: without it %.1f%% of the time, rejected %d times, off by %.0f px at the end\n",
+        "hovering next to a steady light", ok ? "OK  " : "FAIL", 100.0 * blind / pictures,
+        tracker.state().rejected, off);
+    return ok;
+}
+
 }  // namespace
 
 int main(int argc, char**) {
@@ -283,5 +405,13 @@ int main(int argc, char**) {
     for (int missed : {2, 4, 8}) all = missed_blinks(missed, true) && all;
     std::printf("\nStill dropping a confirmed marker that stops blinking for good:\n");
     all = missed_blinks(1000, false) && all;
+    std::printf("\nA faint marker, with lost pictures, a speck and a reflection:\n");
+    for (const unsigned seed : {1u, 2u}) {
+        all = faint_marker(seed, false, false) && all;
+        all = faint_marker(seed, true, false) && all;
+        all = faint_marker(seed, true, true) && all;
+    }
+    all = picked_up() && all;
+    all = next_to_a_steady_light() && all;
     return all ? 0 : 1;
 }

@@ -12,6 +12,13 @@
 //   --gusts X                     X times the gusts measured on 2026-12-03
 //   --cal-speed MPS, --cal-move S, --cal-settle S: the calibration flight's moves
 //   --seed N, --side-distance M, --side-height M, --front-distance M: change the simulated room
+//   --real-room                   the copy of the real room, with its crooked sensors
+//   --on-path M, --wait-path M     when a path waits for the drone, with the light off
+//   --gain X, --deadband M: how the drone is steered along a path
+//   --drift MPS                   the drone drifts right by itself (minus: left)
+//   --learn X                     how fast the push against the drift is learned (0: never)
+//   --hold-first S                holds home this long before C, with the calibration of an
+//                                 earlier flight, as in a real one
 //   --path FILE                   also fly this path (P), after the circles (see paths/)
 
 #include <algorithm>
@@ -30,6 +37,7 @@
 
 #include "lpd/circle_path.hpp"
 #include "lpd/hold_session.hpp"
+#include "lpd/real_room.hpp"
 #include "lpd/rift_sim.hpp"
 
 namespace {
@@ -38,6 +46,7 @@ struct Options {
     lpd::RiftSimParams sim;
     lpd::HoldSessionParams session{.with_side = true};
     int runs = 1;
+    double hold_first_s = 0.0;
     std::optional<lpd::Show> path;  // --path FILE: also flown, after the circles
 };
 
@@ -64,6 +73,27 @@ bool parse(int argc, char** argv, Options& options) {
             options.session.calibration.move_s = value;
         } else if (arg == "--cal-settle" && number(value)) {
             options.session.calibration.settle_s = value;
+        } else if (arg == "--real-room") {
+            const lpd::RiftSimParams room = lpd::room_of_13_dec().sensors();
+            options.sim.front_camera = room.front_camera;
+            options.sim.side_camera = room.side_camera;
+            options.session.fence_m = 2.0;  // its walls are marked: no fence around home
+        } else if (arg == "--on-path" && number(value)) {
+            options.session.on_path_m = value;
+        } else if (arg == "--wait-path" && number(value)) {
+            options.session.wait_path_m = value;
+        } else if (arg == "--light-ahead" && number(value)) {
+            options.session.light_ahead_s = value;
+        } else if (arg == "--gain" && number(value)) {
+            options.session.hold.gain_per_s = value;
+        } else if (arg == "--deadband" && number(value)) {
+            options.session.hold.deadband_m = value;
+        } else if (arg == "--drift" && number(value)) {
+            options.sim.drone.drift_mps.x = value;
+        } else if (arg == "--hold-first" && number(value)) {
+            options.hold_first_s = value;
+        } else if (arg == "--learn" && number(value)) {
+            options.session.learn_per_s2 = value;
         } else if (arg == "--gusts" && number(value)) {  // times the gusts measured on 3 Dec
             options.sim.drone.gust_mps = options.sim.drone.gust_mps * value;
         } else if (arg == "--runs" && number(value)) {
@@ -92,8 +122,6 @@ bool parse(int argc, char** argv, Options& options) {
     return true;
 }
 
-double dot(const lpd::Vec3& a, const lpd::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-
 // The distance from a point to the nearest point of a path's line.
 double distance_to(const lpd::Show& path, const lpd::Vec3& at) {
     double nearest_m = lpd::length(at - path.waypoints.front().position_m);
@@ -104,6 +132,17 @@ double distance_to(const lpd::Show& path, const lpd::Vec3& at) {
         const double t = squared > 0.0 ? std::clamp(dot(at - a, along) / squared, 0.0, 1.0) : 0.0;
         nearest_m = std::min(nearest_m, lpd::length(at - (a + along * t)));
     }
+    return nearest_m;
+}
+
+// The same to its nearest lit line, or any line if the path has no light.
+double lit_distance(const lpd::Show& path, const lpd::Vec3& at) {
+    if (!path.has_light()) return distance_to(path, at);
+    double nearest_m = 1e9;
+    for (std::size_t i = 1; i < path.waypoints.size(); ++i)
+        if (!path.waypoints[i - 1].color.is_off())
+            nearest_m =
+                std::min(nearest_m, distance_to({{path.waypoints[i - 1], path.waypoints[i]}}, at));
     return nearest_m;
 }
 
@@ -131,16 +170,21 @@ class Flight {
         }
     }
 
-    bool calibrate() {
+    bool calibrate(double hold_first_s) {
+        if (hold_first_s > 0.0)  // the file of 2026-12-12
+            session_.set_calibration({.right = {-270.5},
+                                      .up = {-221.5},
+                                      .forward = lpd::AxisScale{-207.5},
+                                      .side_up = lpd::AxisScale{-216.2}});
         session_.take_control();
-        fly(2.0);
+        fly(std::max(2.0, hold_first_s));
         // Like pressing C again until both sensors see the marker.
         while (!session_.start_calibration(sim_.time_s(), sim_.front(), sim_.side())) {
-            if (sim_.time_s() > 30.0) return false;
+            if (sim_.time_s() > hold_first_s + 30.0) return false;
             fly(0.5);
         }
         fly(120.0, true);
-        if (!session_.calibration()) {
+        if (!session_.calibrator().result()) {
             if (print_)
                 std::cout << "Calibration refused: " << session_.calibrator().failure() << "\n";
             return false;
@@ -205,8 +249,10 @@ class Flight {
         }
         const double start_s = sim_.time_s();
         result.started = true;
+        // Of a path with light only the lit lines count: nobody sees the rest.
+        const bool has_light = path.has_light();
         double sum_m = 0.0;
-        int rounds = 0;
+        int counted = 0;
         double second_worst_m = 0.0;
         int second = 0;
         int untrusted = 0;  // rounds this second in which a sensor was not trusted
@@ -217,11 +263,13 @@ class Flight {
             const double off_m = distance_to(path, at);
             result.worst_m = std::max(result.worst_m, off_m);
             second_worst_m = std::max(second_worst_m, off_m);
-            sum_m += off_m;
+            if (!has_light || !session_.path_light().is_off()) {
+                sum_m += lit_distance(path, at);
+                ++counted;
+            }
             if (session_.front_trust() != lpd::SensorTrust::kTrusted ||
                 session_.side_trust() != lpd::SensorTrust::kTrusted)
                 ++untrusted;
-            ++rounds;
             if (print_ && static_cast<int>(t) > second) {
                 std::cout << std::format(
                     "  {} s{:2}: max off {:4.1f} cm at ({:+.2f} right, {:+.2f} forward, {:+.2f} "
@@ -234,7 +282,7 @@ class Flight {
             }
         }
         result.lasted_s = sim_.time_s() - start_s;
-        result.average_m = rounds ? sum_m / rounds : 0.0;
+        result.average_m = counted ? sum_m / counted : 0.0;
         result.end = session_.path_end();
         return result;
     }
@@ -273,6 +321,8 @@ int main(int argc, char** argv) {
     int tried = 0;
     int calibrated = 0;
     double worst_m = 0.0;
+    double path_average_sum_m = 0.0;
+    int paths = 0;
     double calibration_error_sum = 0.0;
     double calibration_error_worst = 0.0;
     for (int run = 0; run < options.runs; ++run) {
@@ -280,7 +330,7 @@ int main(int argc, char** argv) {
         params.seed = options.sim.seed + static_cast<unsigned>(run);
         params.drone.seed = params.seed;
         Flight flight(params, options.session, print);
-        if (!flight.calibrate()) continue;
+        if (!flight.calibrate(options.hold_first_s)) continue;
         ++calibrated;
         const double error = flight.calibration_error_percent(params);
         calibration_error_sum += error;
@@ -306,6 +356,10 @@ int main(int argc, char** argv) {
             finished += done(result);
             all_done = all_done && done(result);
             worst_m = std::max(worst_m, result.worst_m);
+            if (std::string_view(name) == "path" && result.started) {
+                path_average_sum_m += result.average_m;
+                ++paths;
+            }
         }
         if (print || !all_done) {
             if (!print) std::cout << "run " << run << ":\n";
@@ -317,5 +371,8 @@ int main(int argc, char** argv) {
         "at worst\n{} of {} circles and paths flown to the end; worst {:.1f} cm off the line\n",
         calibrated, options.runs, calibrated ? calibration_error_sum / calibrated : 0.0,
         calibration_error_worst, finished, tried, 100.0 * worst_m);
+    if (paths > 0)
+        std::cout << std::format("The {} paths: off by {:.1f} cm on average\n", paths,
+                                 100.0 * path_average_sum_m / paths);
     return 0;
 }

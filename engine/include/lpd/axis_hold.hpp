@@ -26,7 +26,7 @@ std::optional<AxisScale> measure_scale(double commanded_m, double moved_along_px
 struct HoldParams {
     double gain_per_s = 0.8;     // 10 cm from home -> 8 cm/s back
     double max_speed_mps = 0.2;  // gentle: indoors, close to walls
-    double deadband_m = 0.03;    // closer to home than this counts as home, so it doesn't twitch
+    double deadband_m = 0.01;    // closer to home than this counts as home, so it doesn't twitch
 };
 
 // The speed in one direction that steers the drone back to home, from the LED's offset in the

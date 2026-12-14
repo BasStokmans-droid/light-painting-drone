@@ -39,6 +39,7 @@ constexpr Vec3 operator*(Vec3 v, double factor) { return v *= factor; }
 constexpr Vec3 operator*(double factor, Vec3 v) { return v *= factor; }
 constexpr Vec3 operator/(Vec3 v, double divisor) { return v *= 1.0 / divisor; }
 
+constexpr double dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline double length(const Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
 
 // Same direction as v, but never longer than max_length.

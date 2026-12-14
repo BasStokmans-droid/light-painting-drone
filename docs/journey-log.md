@@ -571,3 +571,310 @@ The flight with the two circles gives:
 - The simulator's values are unchanged: one good flight is too little to tune on. The next flights will tell.
 
 158 automated tests pass. The new logging ran in a dry run without sensors, not in a flight yet.
+
+## 2026-12-12: marking the flight space corner by corner
+
+The flight box is now made by marking its eight corners, instead of carrying the drone along all its edges (B, never
+used with the real sensors). Hold the drone in a corner and press K; L removes the last corner. The screen says which
+corner is next: the four low ones in a round, then the same round high. Straight lines join the corners as they are
+marked, and after the eighth the space is drawn see-through in both sensors, so it is visible whether it worked. The
+corners don't have to form a perfect box.
+
+- The drone still flies inside a straight box that fits within the marked corners, drawn as a thin green rectangle.
+  One sensor cannot tell how far away the drone is, and a wall looks closer to the middle of the picture from far
+  away. Taking the innermost corner of each wall keeps the drone inside at every distance, but costs space: a
+  simulated room of 1.6 x 1.4 x 1.5 m leaves 1.15 x 0.79 x 1.09 m, before the 15 cm kept from every edge. Real 3D
+  positions from both sensors together would win that back.
+- The code does not take control while the corners are unfinished.
+
+The same see-through space is also drawn over the live sensor pictures in rift_view, so it can be compared with the
+real walls. K and L work in that window too.
+
+Tested with made-up sensor messages of such a room and real key presses. Then on both real sensors: the made-up space
+was drawn over the live pictures, and K marked the corner where the drone was lying. Marking a whole real room is
+still to do. 160 automated tests pass.
+
+## 2026-12-12: the drone bounced against a wall that wasn't there
+
+**Flown:** the eight corners of the real room were marked by flying to them with the remote, then a calibration and
+holding home. The square and the circles were refused, and at a second home point the drone kept drifting away and
+bouncing.
+
+Cause: the code did not use the marked room, but a straight box that fits inside it at any distance from the sensors.
+The room was marked crooked, so that box was much smaller. The second home was inside the room but outside the box:
+the code refused to steer towards the "wall", which was also the way home. The drone drifted until it was inside the
+box, was steered home again, and was stopped at the same edge, over and over.
+
+Now both sensors together tell where the drone is between the eight corners, so the crooked walls themselves count.
+In the log of that flight this puts the drone inside the marked room in 125 of 126 sampled rounds, and the two
+pictures agree within about 2 pixels.
+
+- The screen and the log show the nearest wall and its distance.
+- Home closer than 20 cm to a wall is refused, with the reason, before the code takes control.
+- The backward move of that calibration was cut short by the box, which made its forward scale wrong. A move that is
+  cut short now makes the calibration fail.
+- H now needs both sensors, and pressing it while holding no longer looks like a jumping marker.
+
+Tested: a simulated flight calibrates and flies the square in a crooked room with home 60 cm from a wall. The
+recorded home point, replayed through the tracker, now accepts the square and steers back after drifting. Not flown
+yet. In the simulated room the distances are within 12 cm near home. 162 automated tests pass.
+
+## 2026-12-13: yesterday's flight again, in a copy of the room
+
+**Checked on the recorded flight:** at all six moments the square or a circle was refused on 12 December, the new
+code finds room for it. While holding, it places the drone inside the marked space in 3,707 of 3,726 rounds, can't
+tell in 19, and never says outside.
+
+**Simulation only, from here on.** The simulator now has a copy of the real room (`lpd_room_sim`). Where both sensors
+stood and how their lenses bend was fitted to what they saw during that flight and to its calibration moves. A check
+the fit was not told about: the four floor corners came out at the same height within 2 cm. The real tracker runs in
+it unchanged, with the same keys, and `viewer/live.html` shows the room, the drone and its light live.
+
+- **The old program, same flight:** it refused the square at both homes, and with a steady 2 cm/s drift it got stuck
+  25 cm from home. The real flight said 24 cm.
+- **The new program:** it flew the square and both circles, at least 38 cm from every wall.
+
+New:
+
+- **The code finds the place.** P, V and O first move home to where the path has the most room, fly there, and start.
+  The path is drawn in both sensor pictures. A path that is too big is refused.
+- **Walls push back.** Closer than 15 cm to a wall the drone is pushed back in, up to 15 cm/s. With a marked space the
+  80 cm fence around home no longer applies.
+- **Paths can switch the light**, and `lpd_word_path` writes a word as such a path.
+
+What went wrong on the way: in the first simulated calibration the drone drifted 33 cm forward while right and up were
+measured, and ended 6 cm from the front wall. Directions that are not measured yet are now held with the previous
+calibration. With 2 cm/s of drift the calibration itself is still refused. The distance to a wall on the screen can
+be up to 16 cm too large far from the walls, and was at most 11 cm too large within 35 cm of one.
+
+Later that day the distance kept from the walls went from 15 to 10 cm, to leave more room for a picture. It counts
+from the marked corners, where the drone itself has been, so the real wall is at least half a drone farther away.
+
+## 2026-12-13: writing a word in the air (simulation only)
+
+The first simulated word came out readable but sloping by 8.5°. The front sensor is rolled a little, so a move to the
+right also looks like a move down. The recorded flight of 12 December shows the same. Calibration now also measures
+how much each direction leaks into the others and corrects for it, and the word came out level.
+
+Then the design: purple letters and twelve blue rays around them, with the light on as long as possible. Every time
+it goes off, the drone has to find the start of the next line again. The letters now take 10 lines instead of 15; the
+E goes from top right to the left, down and to the right in one line, and only then the middle bar.
+
+- **Broken lines.** The light went on 25 times where 22 were planned, once in the corner of the E. The path was fine:
+  a sensor had lost the marker for more than a second, and then the path paused in the dark. The light now stays on while the drone waits in place. The real front sensor
+  does that more often than the simulated one: 7 times in 175 s on 12 December.
+- **The path now waits for the drone.** It used to run on the clock, with the drone about half a second behind. Now it
+  slows down from 2 cm off the line and almost stands still from 8 cm. Over 40 gusty flights that helped only a
+  little: 4.7 cm off the line on average instead of 4.8, and 93 of 111 circles and paths finished instead of 87.
+- **Looking ahead** (steering on where the path will be in half a second) helped just as little and was removed.
+- **What does matter is the wind.** Without gusts the same word is 2.2 cm off. Letters of 32 cm show every wobble.
+- A dead zone of 1 cm around home instead of 3 cm keeps the hold within 0.5 cm in calm air, where it was 3 cm.
+- **The light is off unless the path asks for it.** It used to stay green, its connected colour, through the whole
+  calibration, and stayed on when the remote took over halfway a path. Both cost battery and would spoil a photo.
+
+## 2026-12-13: a new space, and words that fill it (simulation only)
+
+The sensors moved, so the flight space was marked again by flying to its eight corners. It is about 1.3 to 1.8 m
+wide and 1.5 to 2.2 m deep: more room towards the side sensor than towards the front one.
+
+- **One corner was wrong.** The front sensor jumped to another light at the moment of K. The recording showed where
+  the drone had been just before, and the corner was corrected with that. K should refuse a marker that isn't steady.
+- **`--fill`** makes a path as big as fits, after the calibration, with its lines drawn as fast as before.
+- **Closer to a sensor, everything looks bigger.** The tracker now corrects for that. In a test, a line of almost a
+  metre towards the front sensor stays level; without the correction it ends 15 cm too high.
+- **A word facing the side sensor**, with the drone's nose still towards the front one. In the copy of the new room it
+  was finished and readable, and stayed at least 9 cm from the marked walls.
+- **A word facing the front sensor touched the marked wall** (0 cm), while the tracker said 26 cm. Two causes: the
+  space is narrower at the floor than at the ceiling, and the tracker took the middle of a wall to be in the middle
+  of the picture, where a camera makes the far half look smaller. At the middle of the left wall the drone seemed to
+  have 9 cm to go.
+- **The fix.** After the calibration every corner knows how far it is from both sensors and counts by that, and
+  `--fill` fits the path between the slanted walls as they stand. The word became smaller, 1.17 times its drawn size
+  instead of 1.42, and stayed at least 12 cm from every marked wall.
+- The word facing the side sensor, flown again with the fix: finished in 3.3 minutes, at least 16 cm from every marked
+  wall where it was 9 cm before.
+
+## 2026-12-13, evening: two flights, no word yet
+
+**Nothing arrived at the drone.** In the first flight the drone seemed to hold home, but every calibration was refused
+because it did not move at all. The router had given the tablet and the light new addresses, so every command went
+to an address where nobody was. The drone hovered by itself and the remote still steered. The tracker said "Virtual
+Stick on" without ever asking the tablet. It should check that the tablet answers.
+
+**Then it went too far to the left.** With the right addresses the drone followed the commands, but every calibration
+was refused again: 30 cm to the right came out at 50 to 90 px, 30 cm to the left at 135 to 180 px. The log shows why.
+While the code steered, the drone drifted to its left by itself, about 5 cm/s, and holding home took a steady push
+of 3 to 7 cm/s to the right. On 12 December that was mostly 0 to 3 cm/s. Too little light for the camera under the
+drone may be the cause; that is not proven.
+
+- The hold only reacted to how far off the drone was, so a steady drift left it about 5 cm beside home.
+- **Now it learns the drift** (the I of a PID loop): as long as the drone stays off on one side, a push against it
+  grows. The push also helps in the calibration moves, on a path, and when a sensor loses the marker for a moment.
+- In simulation, with this drift and 30 s of hovering first: no calibration out of 100 worked before, 91 do now.
+  Without any drift it costs a little: 88 instead of 95.
+- The whole word in the copy of the room, with this drift: calibrated the first time, finished in 2.7 minutes, at least
+  19 cm from every marked wall.
+- 173 automated tests pass. Not flown yet.
+- **No flying in the dark.** The drone needs its own camera to fly the speed it is asked. So the lights stay on, and
+  the photo is made from a video: of every spot the brightest moment.
+
+## 2026-12-13, late evening: a crash, and the first word in the air
+
+**A crash.** The third flight calibrated the first time and held home within about 3 cm. Then someone stood in front
+of the front sensor. Blind, the drone rose about 30 cm, both sensors lost it, and it hit the wall. It still flies.
+
+- With the front sensor blind, the side sensor now keeps the height.
+- The tracker now listens to the tablet, and gives the drone back to the remote when the pilot takes over, when the
+  tablet stops answering, or when a sensor is blind for 5 s. That last one happened on the real drone and worked.
+
+**The first word.** In the fourth flight the drone drew all six letters, and lost the sensors in the decoration
+around them. By the log it was about 4 cm off its line on average, and 8 cm at worst. The drone itself was not late:
+the path waits for it. The picture was still not good, for three reasons:
+
+- **The light was late.** It was switched 0.4 s after the path on purpose, as the drone was thought to be that far
+  behind. So the first 5 cm of every line was missing, and the light stayed on into the next letter.
+- **The light was also asleep.** Between messages its WiFi dozes off. With a message every 0.2 s, as in this flight, it
+  answered a ping after 114 ms (up to 466 ms). With one every 0.02 s: after 8 ms (one of 20 took 311 ms). The tracker
+  now sends the colour every round.
+- **The letters were only 4 cm apart**, less than the drone can be off. A word now has a set gap (`--gap`).
+
+Also new: **R goes on with a path that stopped halfway**, from a little before where it stopped. Until now a lost
+sensor meant starting all over. The log now also keeps how far the path was and which colour was sent.
+
+- Twice the drone shot away by itself, at about 50 cm/s, while the code pushed the other way. The room lights had been
+  dimmed for the photo, which the camera under the drone needs. Likely the cause, not proven.
+- The white walls came out far too bright in the picture. Dimming is no option, so the plan is to film, and take the
+  empty room out of the video afterwards. Tried on a made-up video only.
+- 181 automated tests pass. The new light timing, the wider letters and R have not been flown yet.
+
+**Why the front sensor lost the marker so often.** In the fourth flight it lost it 23 times, 42 s in all, while the
+side sensor mostly still saw it. 21 of the 23 started right after one of the marker's own blinks. The marker is faint
+(20 of 255 grey levels); when one picture missed it, the program took the nearest other speck within reach, found that
+it did not blink, and started over. Twice it then took a blinking reflection near the floor for the drone, and the
+tracker gave the drone back to the remote.
+
+- Now it waits a few more pictures, looks only as far as a drone can get, and after a loss first searches near the
+  last place.
+- On made-up pictures with lost frames, a speck and a reflection: blind 41 to 94% of the time before, 0 to 9% now, 2 s
+  at most, never on a wrong spot. Not flown yet.
+- A quarter of the front sensor's pictures never arrive (side: 8%). That is not what caused the losses: they came as
+  often in seconds with few missing pictures.
+
+**The nose to the side sensor.** Towards the side sensor there is more room for a word, but the light only shines
+forward, so the drone has to turn. With N instead of C the two sensors swap roles, with their own calibration, flight
+space and path. The side sensor was taken to be on the drone's left in two places; now the sign of the calibration says
+on which side it is. In simulation 39 of 40 calibrations worked, as many as the normal way, but paths came out 15 to
+25% too big; the cause is not found yet. Not flown yet.
+
+**First flights with the nose to the side sensor, and the real cause of the lost markers.** The drone held home for
+about 35 s within a few centimetres, but three calibrations failed: as soon as the drone moved, a sensor lost the
+marker or followed something else, and the code steered on that. The log showed where the program expected the marker
+during a blink: up to 1686 px away, while the marker really moved a few. Its speed was worked out per picture, and when
+two pictures arrive almost together, one pixel of noise looks like hundreds of pixels a second. The fix from earlier
+this evening treated a symptom of this.
+
+- The speed is now smoothed over time instead of per picture, and a confirmed marker never jumps to another spot.
+- The made-up pictures now also arrive in pairs now and then. Before: without the marker 10 to 96% of the time. Now 0%
+  in all six runs, never on a wrong spot. Not flown yet.
+
+**It followed the light on the floor.** Picked up by hand, the drone was lost for a moment, and then both sensors
+followed a patch of light on the floor below it. Whose light that is, the marker's or that of the drone's own height
+sensor, is not known. Searching near the last place first, added earlier this evening, sent it there, so that rule is
+gone. The marker is always above the light it throws down: of several spots that blink, the highest one now counts, and
+while following, the program keeps checking twice a second. Tested on made-up pictures only, with a patch larger and
+brighter than the marker.
+
+**A light that stays on, right behind home.** On the next flight the circles no longer ran away, and the sensor the nose
+points at kept the marker from takeoff on. The other sensor rejected the real marker as a lamp, seven times, always at
+the same place in its picture, and then skipped that place for 5 seconds. Another calibration failed on it. An earlier
+picture of that sensor shows a faint spot that stays on about 12 px from there. With such a spot next to it, the place
+never goes dark, so the blinks were not seen.
+
+- The program now keeps the darkest value of every pixel over the last seconds and takes it away. The marker blinks, so
+  only lights that stay on disappear.
+- On made-up pictures with a steady light next to the marker: without the marker 100% of the time before, 0% now. Not
+  flown yet.
+
+**The whole word in one go, nose to the side sensor.** With the fixed lights taken out of the picture, the calibration
+passed and the drone flew the complete path: about 1.35 m wide, 102 seconds, without a hand-back. Neither sensor lost
+the marker for a moment during the path. The flight took longer than the planned 71 seconds.
+
+- P reads the path file each time, so the next design can be swapped in without losing the calibration.
+
+**Drawings that use the depth.** From the front, a flat word does not show that the drone draws in 3D. `lpd_shape_path`
+writes three drawings meant to be photographed from high up, looking down: a tree (a spiral with a star), three rings
+through each other, and a knot in all colours. They are mostly round lines, because the drone overshoots corners.
+
+- On the flown word, right and left were off by 4.0 cm (spread) and up and down by 2.3 cm. Forward and back it stayed
+  within 3 cm of a smooth line 95% of the time. The side sensor sees some sideways movement as forward, so that line
+  itself can be slightly slanted.
+- By calculation all three fit the marked space. None has been flown yet.
+- Added a butterfly: four wings in one line that crosses the body, so there is no sharp corner. Seen straight on it
+  looked flat in the preview, so it hangs turned 30 degrees with its wings raised 45. Not flown yet either.
+
+**14 December, after midnight: the word with rays flew completely too, but too small.** 145 seconds, "path done", and
+the word came out only about 82 cm wide, with the letters close together. The rays around it took up width, and a new
+calibration, made while the drone was drifting, measured the marked space as smaller than the one before.
+
+- The rays now stand above and below the word over its whole width, and the dot of the i is as high as the letters.
+  In the same space that gives about 97 cm, with 11 cm between the letters instead of 7. More needs a larger marked
+  space.
+- Added a flat fox's head in orange and white, which fills the space better than a long word. Neither has flown yet.
+
+**The ruler was wrong.** The word kept coming out smaller than the space, and a drawing of that space showed why: an
+edge that is 1.70 m in the room was 0.78 m for the program. Its ruler comes from the calibration flight, which counts
+how far the drone was asked to move. It moves further: asked for 0.3 m, it went 0.45 m up and down, and about 0.6 m
+the other ways.
+
+- Checked without that flight. Both sensors saw the marker at the same moment in 1352 places, which is enough to work
+  out how the two stand. They agree within about 1 pixel; the 1.70 m edge gives the scale. The marked space is about
+  2 by 1.7 m at the bottom and 2 m high, not 1 by 0.8 by 1.2.
+- Paths still stay inside: the walls and the path are measured with the same wrong ruler. But drawings come out
+  stretched sideways, and the distances in metres earlier in this log are too small.
+- The word is now 45% taller with more room between the letters, and turned 30 degrees, as the space lies at an angle.
+  The fox became a whole sitting fox in one line, and narrower on paper to undo the stretching. Neither has flown yet.
+- Open: take the scale from the two sensors instead of from the calibration flight.
+
+**The bigger word flew, and a sea is ready.** The word of 1.82 m flew from start to end in 202 seconds (134 planned);
+neither sensor lost the marker. After taking out the stretching of the calibration, the light was typically 8 cm from
+its line, in real centimetres, and within 16 cm for 90% of the time, mostly sideways.
+
+- That says what can be drawn: nothing small. So the next drawing is made of big round lines, one colour per thing: a
+  jellyfish with three tentacles over a seabed, two cells, seaweed and a fish. About 2 m wide and 1.5 m high, with
+  real depth. With the error of the last flight added on top it can still be recognised. Not flown yet.
+- Looking further ahead while steering was considered. The drone is only 0.1 to 0.2 seconds behind its target, so it
+  would gain little; left for later.
+
+**Why the lines shake: the waiting (calculated, not flown yet).** The path waits for the drone as soon as that is 2 cm
+behind, so during the word it ran between 22% and 98% of its speed: stop and go.
+
+- Checked by flying the same paths again in a calculation, with the drift and bumps of the three real flights. It
+  predicts 202 seconds and 1.2 to 1.4 cm of shaking for the word; really it was 202 seconds and 1.3 cm. The first version
+  had up and forward swapped and gave 446 seconds. Comparing it with the real flight showed the mistake.
+- With the light on, the path now waits from 6 cm and almost stops at 20 cm. That halves the shaking, with the drone
+  hardly farther from its line. In the dark it waits as before, so a line still starts in the right place.
+- Correcting more softly does not help: just as much shaking, and farther off. Sending only the commands of the shape
+  does not work either: typically 15 to 21 cm off after 5 seconds, and 25 to 31 cm after 10.
+- The guard that keeps the drone away from the walls is the same.
+- The front sensor stopped sending pictures (0 per second) after two hours; starting its program again helped, at the
+  second try.
+
+**The sea was refused, twice, for 2 cm.** The drone flew to its starting point and held there, but after 20 seconds
+the program said "home is 2 cm too close to the back wall". Two parts measured the walls differently: the one that
+makes a drawing as big as fits looks at the slanted walls, the last check before flying at a straight box. Repeated
+with the same calibration: 8.2 cm to the back wall, where 10 is needed. Now the drawing shrinks until both agree; the
+sea became 4% smaller. No check was removed.
+
+- A mistake in checking: the tests are in two programs, and for the change in the waiting only the one without its test
+  had been run. Both run now, and all tests pass.
+
+**The sea flew, smoothly.** The whole 3D drawing on the real drone, from start to finish in 122 seconds (103 planned),
+with the light. Neither sensor lost the marker. The path ran at 93% of its speed most of the time, against 72% for the
+word before it. Judged by eye by the pilot: much smoother than everything before. The change in the waiting works on
+hardware.
+
+- The light was slightly off in time. The path hardly waits any more, so the drone now is about 0.3 seconds behind it,
+  while the light still follows the path: it goes on and off too early. Next: make the light just as late.
+- The things in the sea stand too close together. The room is the limit: the space is about 2 by 2 by 2 m.
+- Next: a bigger space, with the sensors farther away, for one large drawing. First to be measured there: from how far
+  the sensors still see the marker, and how exact they are at that distance.

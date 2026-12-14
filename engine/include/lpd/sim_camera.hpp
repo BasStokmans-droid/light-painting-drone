@@ -17,6 +17,8 @@ struct SimCamera {
     Vec3 image_down;       // and down in the picture (length 1)
     double fx_px = 500.0;  // pixels per unit of sideways angle (focal length)
     double fy_px = 500.0;
+    // How much the lens squeezes the picture toward its edges (0: not). A real Rift sensor does.
+    double bend = 0.0;
 };
 
 struct PixelPoint {

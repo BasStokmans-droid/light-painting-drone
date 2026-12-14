@@ -41,7 +41,9 @@ target_link_libraries(rift_capture PRIVATE rift_stream)
 
 # rift_view: a live window with every sensor's picture side by side.
 add_executable(rift_view rift_view.cpp)
-target_link_libraries(rift_view PRIVATE rift_stream beacon_finder ws2_32)  # ws2_32: --send
+# ws2_32: --send; msimg32: see-through drawing. From the engine only box_walls.hpp.
+target_link_libraries(rift_view PRIVATE rift_stream beacon_finder ws2_32 msimg32)
+target_include_directories(rift_view PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../engine/include)
 
 # rift_replay: plays a recording from rift_view through the tracker, no sensor needed.
 add_executable(rift_replay rift_replay.cpp)

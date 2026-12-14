@@ -1,5 +1,6 @@
 #include "lpd/calibration.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <map>
@@ -8,6 +9,74 @@
 
 namespace lpd {
 
+namespace {
+constexpr std::array<std::pair<const char*, double Leaks::*>, 6> kLeaks{
+    {{"forward_in_right", &Leaks::forward_in_right},
+     {"up_in_right", &Leaks::up_in_right},
+     {"right_in_up", &Leaks::right_in_up},
+     {"forward_in_up", &Leaks::forward_in_up},
+     {"right_in_forward", &Leaks::right_in_forward},
+     {"up_in_forward", &Leaks::up_in_forward}}};
+}  // namespace
+
+namespace {
+// A place this many metres nearer to the sensor. The scale says how far away the sensor is: the
+// lens magnifies focal_px at one metre. The limits are for places that can't be right.
+double farther(double focal_px, double px_per_m, double nearer_m) {
+    if (focal_px <= 0.0) return 1.0;
+    return std::clamp(1.0 - nearer_m * std::abs(px_per_m) / focal_px, 0.3, 3.0);
+}
+}  // namespace
+
+double front_farther(const Calibration& calibration, double focal_px, double forward_m) {
+    return farther(focal_px, calibration.right.px_per_m, forward_m);
+}
+
+// +1 for a side sensor on the drone's right, -1 on its left. There, forward is to the left in its
+// picture: a negative scale.
+static double side_of(const Calibration& calibration) {
+    return calibration.forward->px_per_m > 0.0 ? 1.0 : -1.0;
+}
+
+double side_farther(const Calibration& calibration, double focal_px, double right_m) {
+    if (!calibration.forward) return 1.0;
+    return farther(focal_px, calibration.forward->px_per_m, side_of(calibration) * right_m);
+}
+
+Calibration calibration_at(const Calibration& calibration, double focal_px, const Vec3& place_m) {
+    if (focal_px <= 0.0 || !calibration.forward) return calibration;
+    const double front = front_farther(calibration, focal_px, place_m.y);
+    const double side = side_farther(calibration, focal_px, place_m.x);
+    // Coming closer also pushes what is off centre outwards: a leak that grows with the distance
+    // from home.
+    const auto pushed = [&](double px_per_m, double far, double from_home_px) {
+        return std::abs(px_per_m) / focal_px * from_home_px / (far * far);
+    };
+    const Leaks& was = calibration.leaks;
+    const double right_px = calibration.right.px_per_m * place_m.x + was.up_in_right * place_m.z +
+                            was.forward_in_right * place_m.y;
+    const double up_px = calibration.up.px_per_m * place_m.z + was.right_in_up * place_m.x +
+                         was.forward_in_up * place_m.y;
+    const double forward_px = calibration.forward->px_per_m * place_m.y +
+                              was.right_in_forward * place_m.x + was.up_in_forward * place_m.z;
+    Calibration there = calibration;
+    there.right.px_per_m /= front;
+    there.up.px_per_m /= front;
+    there.forward->px_per_m /= side;
+    if (there.side_up) there.side_up->px_per_m /= side;
+    there.leaks = {.forward_in_right = was.forward_in_right / front +
+                                       pushed(calibration.right.px_per_m, front, right_px),
+                   .up_in_right = was.up_in_right / front,
+                   .right_in_up = was.right_in_up / front,
+                   .forward_in_up =
+                       was.forward_in_up / front + pushed(calibration.right.px_per_m, front, up_px),
+                   .right_in_forward = was.right_in_forward / side +
+                                       side_of(calibration) *
+                                           pushed(calibration.forward->px_per_m, side, forward_px),
+                   .up_in_forward = was.up_in_forward / side};
+    return there;
+}
+
 std::string calibration_to_text(const Calibration& calibration) {
     std::string text = std::format("right_px_per_m {}\nup_px_per_m {}\n",
                                    calibration.right.px_per_m, calibration.up.px_per_m);
@@ -15,6 +84,9 @@ std::string calibration_to_text(const Calibration& calibration) {
         text += std::format("forward_px_per_m {}\n", calibration.forward->px_per_m);
     if (calibration.side_up)
         text += std::format("side_up_px_per_m {}\n", calibration.side_up->px_per_m);
+    for (const auto& [name, leak] : kLeaks)
+        if (calibration.leaks.*leak != 0.0)
+            text += std::format("{}_px_per_m {}\n", name, calibration.leaks.*leak);
     return text;
 }
 
@@ -34,6 +106,10 @@ std::optional<Calibration> calibration_from_text(std::string_view text) {
         calibration.forward = AxisScale{values["forward_px_per_m"]};
     if (values.contains("side_up_px_per_m"))
         calibration.side_up = AxisScale{values["side_up_px_per_m"]};
+    for (const auto& [leak_name, leak] : kLeaks)
+        if (const auto found = values.find(std::string(leak_name) + "_px_per_m");
+            found != values.end())
+            calibration.leaks.*leak = found->second;
     return calibration;
 }
 
@@ -68,13 +144,19 @@ Calibrator::Calibrator(const CalibrationParams& params, bool with_side)
 }
 
 bool Calibrator::start(double now_s, const std::optional<PixelOffset>& front,
-                       const std::optional<PixelOffset>& side) {
+                       const std::optional<PixelOffset>& side,
+                       const std::optional<Calibration>& before) {
     if (!front || (with_side_ && !side)) return false;
+    before_ = before;
     for (int axis = 0; axis < 3; ++axis) {
         samples_[axis].clear();
         scale_[axis].reset();
     }
     side_up_samples_.clear();
+    rounds_.clear();
+    sent_.clear();
+    speed_mps_ = flown_m_ = {};
+    last_s_ = now_s;
     result_.reset();
     failure_.clear();
     index_ = 0;
@@ -94,7 +176,12 @@ void Calibrator::begin_move(double now_s, const PixelOffset& front,
 std::optional<double> Calibrator::metres_from_home(Axis axis,
                                                    const std::optional<PixelOffset>& front,
                                                    const std::optional<PixelOffset>& side) const {
-    const auto& scale = scale_[static_cast<int>(axis)];
+    auto scale = scale_[static_cast<int>(axis)];
+    if (!scale && before_) {
+        if (axis == Axis::kRight) scale = before_->right.px_per_m;
+        if (axis == Axis::kUp) scale = before_->up.px_per_m;
+        if (axis == Axis::kForward && before_->forward) scale = before_->forward->px_per_m;
+    }
     if (!scale) return std::nullopt;
     switch (axis) {
         case Axis::kRight:
@@ -128,6 +215,29 @@ HoldCommand Calibrator::hold_known(const std::optional<PixelOffset>& front,
 HoldCommand Calibrator::update(double now_s, const std::optional<PixelOffset>& front,
                                const std::optional<PixelOffset>& side) {
     if (!running_) return {};
+    // Where the drone should be by now: it starts on a command late and speeds up slowly (both
+    // measured, see rift_sim.hpp).
+    constexpr double kDelay_s = 0.2;
+    constexpr double kResponse_s = 0.35;
+    while (sent_.size() > 1 && sent_[1].first <= now_s - kDelay_s) sent_.pop_front();
+    const HoldCommand command = !sent_.empty() && sent_.front().first <= now_s - kDelay_s
+                                    ? sent_.front().second
+                                    : HoldCommand{};
+    const double dt_s = std::min(now_s - last_s_, kResponse_s);
+    last_s_ = now_s;
+    const std::array<double, 3> wanted_mps{command.right_mps, command.up_mps, command.forward_mps};
+    for (std::size_t i = 0; i < 3; ++i) {
+        speed_mps_[i] += (wanted_mps[i] - speed_mps_[i]) * dt_s / kResponse_s;
+        flown_m_[i] += speed_mps_[i] * dt_s;
+    }
+    if (front && side) rounds_.push_back({now_s, flown_m_, {front->x_px, front->y_px, side->x_px}});
+    const HoldCommand next = next_command(now_s, front, side);
+    sent_.emplace_back(now_s, next);
+    return next;
+}
+
+HoldCommand Calibrator::next_command(double now_s, const std::optional<PixelOffset>& front,
+                                     const std::optional<PixelOffset>& side) {
     const Move& move = moves_[index_];
     const double in_phase_s = now_s - phase_start_s_;
     switch (phase_) {
@@ -271,7 +381,49 @@ void Calibrator::finish() {
             if (side_up) calibration.side_up = AxisScale{*side_up};
         }
     }
+    if (with_side_) calibration.leaks = measure_leaks();
     result_ = calibration;
+}
+
+Leaks Calibrator::measure_leaks() const {
+    // Changes over a second, not places: the drone also drifts, and that adds up over a minute.
+    // Least squares: the pixels per metre in each direction that explain those changes best.
+    std::array<std::array<double, 3>, 3> moved{};  // flown x flown
+    std::array<std::array<double, 3>, 3> shown{};  // picture x flown
+    for (std::size_t from = 0, to = 0; to < rounds_.size(); ++to) {
+        while (rounds_[from].time_s < rounds_[to].time_s - 1.0) ++from;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const double flown_m = rounds_[to].flown_m[i] - rounds_[from].flown_m[i];
+            for (std::size_t j = 0; j < 3; ++j) {
+                moved[i][j] += flown_m * (rounds_[to].flown_m[j] - rounds_[from].flown_m[j]);
+                shown[j][i] += flown_m * (rounds_[to].seen_px[j] - rounds_[from].seen_px[j]);
+            }
+        }
+    }
+    const auto determinant = [](const std::array<std::array<double, 3>, 3>& m) {
+        return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
+               m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+               m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    };
+    const double all = determinant(moved);
+    if (std::abs(all) < 1e-9) return {};
+    std::array<std::array<double, 3>, 3> px_per_m{};  // picture x direction
+    for (std::size_t picture = 0; picture < 3; ++picture)
+        for (std::size_t direction = 0; direction < 3; ++direction) {
+            auto replaced = moved;
+            for (std::size_t i = 0; i < 3; ++i) replaced[i][direction] = shown[picture][i];
+            px_per_m[picture][direction] = determinant(replaced) / all;
+            // More than this isn't a sensor that stands a bit crooked: don't correct for it.
+            if (picture != direction &&
+                std::abs(px_per_m[picture][direction]) > 0.4 * std::abs(*scale_[picture]))
+                return {};
+        }
+    return {.forward_in_right = px_per_m[0][2],
+            .up_in_right = px_per_m[0][1],
+            .right_in_up = px_per_m[1][0],
+            .forward_in_up = px_per_m[1][2],
+            .right_in_forward = px_per_m[2][0],
+            .up_in_forward = px_per_m[2][1]};
 }
 
 void Calibrator::fail(std::string why) {

@@ -14,6 +14,7 @@
 #include <optional>
 #include <random>
 
+#include "lpd/flight_space.hpp"
 #include "lpd/hold_command.hpp"
 #include "lpd/home_point.hpp"
 #include "lpd/sim_camera.hpp"
@@ -39,6 +40,9 @@ struct RiftSimParams {
     double front_up_px_per_m = 318.2;
     double side_forward_px_per_m = 289.3;
     double side_up_px_per_m = 266.8;
+    // These sensors instead of the ones above: a copy of a real room (see real_room.hpp).
+    std::optional<SimCamera> front_camera;
+    std::optional<SimCamera> side_camera;
     double noise_px = 0.8;                   // measured while holding: 0.77 px frame to frame
     double front_losses_per_s = 1.0 / 30.0;  // how often a sensor loses the marker
     double side_losses_per_s = 1.0 / 90.0;
@@ -60,6 +64,9 @@ class RiftSim {
     // What each sensor reports now, as an offset from where it sees home. Empty while lost.
     const std::optional<PixelOffset>& front() const { return front_; }
     const std::optional<PixelOffset>& side() const { return side_; }
+    // Where the sensors would see a light at this place (metres from home), without noise: to mark
+    // the corners of a simulated flight space.
+    SpaceCorner corner_at(const Vec3& place_m) const;
 
   private:
     struct Sensor {

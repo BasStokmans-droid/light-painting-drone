@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace rift {
 
@@ -86,9 +87,9 @@ BeaconSpot BeaconFinder::find(const std::vector<Point>& skip) {
                total_weight;
     };
 
-    // The block that swings hardest at 4 per second, and clearly harder than at 2 or 6.
-    int best = -1;
-    double best_ratio = 0.0;
+    // The blocks that swing at 4 per second, and clearly harder than at 2 or 6.
+    std::vector<std::pair<int, double>> blinking;  // block and ratio, from the top down
+    float strongest = 0.0f;
     for (int b = 0; b < kBlocks; ++b) {
         const double beacon = swing(0, b);
         strength_[static_cast<std::size_t>(b)] = static_cast<float>(beacon);
@@ -101,10 +102,23 @@ BeaconSpot BeaconFinder::find(const std::vector<Point>& skip) {
             return std::hypot(p.x - bx, p.y - by) < kSkipRadius;
         });
         if (skipped) continue;
-        if (best < 0 || beacon > strength_[static_cast<std::size_t>(best)]) {
-            best = b;
-            best_ratio = ratio;
-        }
+        blinking.emplace_back(b, ratio);
+        strongest = std::max(strongest, strength_[static_cast<std::size_t>(b)]);
+    }
+    // The highest spot, and of that spot the strongest block.
+    constexpr int kSpotBlocks = 4;
+    int top = -1;
+    int best = -1;
+    double best_ratio = 0.0;
+    for (const auto& [b, ratio] : blinking) {
+        const float strength = strength_[static_cast<std::size_t>(b)];
+        if (strength < kMinShare * strongest) continue;
+        if (top < 0) top = b;
+        if (b / kColumns - top / kColumns > kSpotBlocks) break;
+        if (std::abs(b % kColumns - top % kColumns) > kSpotBlocks) continue;
+        if (best >= 0 && strength <= strength_[static_cast<std::size_t>(best)]) continue;
+        best = b;
+        best_ratio = ratio;
     }
     if (best < 0) return spot;
 

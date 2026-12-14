@@ -22,6 +22,9 @@ class UdpReceiver {
     // The oldest waiting message, or nothing.
     std::optional<std::string> receive();
 
+    // Answers whoever sent the last message received.
+    void answer(const std::string& message);
+
   private:
     struct Impl;  // the operating-system socket details live in the .cpp file
     std::unique_ptr<Impl> impl_;

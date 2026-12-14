@@ -1,14 +1,15 @@
 # Light Painting Drone: project report
 
-**Author:** Bas Stokmans · **Status as of:** 2026-11-08
+**Author:** Bas Stokmans · **Status as of:** 2026-12-14
 
 A DJI Mini 2 that paints pictures in the air with a self-built RGBW light, steered by my own C++ engine.
 I started this project to show what I can do for a drone choreography role: turning an idea into motion and
 light, in C++ and Python, with safety and testing built in from the start.
 
-**Where it stands today.** The light, the simulator, the 3D viewer and the link from my laptop to the drone all
-work, and code can start and stop the motors with the drone on the ground. The drone has not yet flown under code
-control: that is the next test.
+**Where it stands today.** The drone draws. On 14 December it flew a complete 3D drawing about 2 m wide, indoors, in
+122 seconds, steered by two Oculus Rift sensors and with the light switching between the lines. Before that it wrote a
+word three times. The light still switches about 0.3 seconds too early, and the room limits the size. How that day went
+is in [the night the drone started to draw](story-2026-12-13.md).
 
 ## Status at a glance
 
@@ -37,8 +38,11 @@ control: that is the next test.
 | Safety checks against a sensor following the wrong spot (jumps, fence, height) | Flown on hardware | On 3 Dec they wrongly stopped both circles. With the fixes, no false alarm during either circle on 12 Dec; no real wrong spot to catch in that flight |
 | Simulated Rift room, fitted to the flight of 3 Dec | Works, simulation only | Reproduces the height alarm of 3 Dec. Calm air: 30 of 30 circles and paths finish, within 4.5 cm. Gusty air: 91 of 114, limited by the calibration (18% off on average) |
 | A log of every flight, and what it says about the drone (`lpd_flight_fit`) | Works on a recorded flight | The circle flight of 12 Dec: 0.56 s reaction sideways and 0.60 s forward (simulator: 0.55 s), 0.31 s up and down. The automatic log has not been used in a flight yet |
-| Paths from a file (P) | Works, simulation only | The upright 40 cm square, drawn to within 3 cm in calm simulated air; not flown yet |
-| Flight box (B): the space the drone may use | Tests only | The first version never recorded a point; rewritten on 12 Dec, not tried with the real sensors yet |
+| Paths from a file (P) | Works on hardware, indoors | 13 and 14 Dec: a word flown in full three times (102, 145 and 202 s), then a 3D drawing of a sea about 2 m wide in 122 s, with the light switching between the lines. The path starts where it has the most room. The light goes on and off about 0.3 s too early |
+| Going on with a stopped path (R) | Automated tests only | Dark back to just before where it stopped, then on |
+| Giving the drone back to the remote by itself | Works on hardware | 13 Dec: when a sensor is blind for 5 s; also when the tablet stops answering or the pilot takes over |
+| Copy of the real room, with the real tracker in it and a live 3D view | Works, simulation only | Fitted to the flight of 12 Dec; the old program got stuck 25 cm from home there, the real one 24 cm. Since 13 Dec also the new room, fitted to its marking flight |
+| Flight space: eight corners marked with K, drawn see-through over the live sensor pictures | Marking works on hardware | 12 and 13 Dec: two whole real rooms marked by flying to their corners. The walls were then placed wrong and the drone bounced; rewritten to use both sensors together, with walls that push back. Flown with a word on 13 Dec |
 | Camera calibration, up/down and forward/back hold, learning layer | **Not started** | Planned, see [What comes next](#what-comes-next) |
 
 ## How the system works
@@ -132,13 +136,12 @@ cause, but only that one thing was tried, so this is not proven. The stick comma
 
 ## What comes next
 
-1. Run the first flight test: 30 cm sideways and back from code.
-2. Measure the drone's real delay and inertia, and put those values in the simulator.
-3. Steer ahead by the measured delay.
-4. Add a simulated camera with noise and delay, plus safety rules for a lost signal.
-5. Track the LED with a webcam in C++ (OpenCV) and close the loop.
-6. Learn between flights, following the paper above.
-7. Python tools: image to strokes, and timing to music.
+1. Switch the light as late as the drone is: about 0.3 seconds.
+2. Take the scale from the two sensors instead of from the calibration flight.
+3. Measure from how far the sensors still see the marker, and how exact they are there.
+4. One large drawing in a larger space.
+5. Learn between flights, following the paper above.
+6. Python tools: image to strokes, and timing to music.
 
 The step-by-step history is in [journey-log.md](journey-log.md).
 

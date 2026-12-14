@@ -79,6 +79,11 @@ StrokeShow make_stroke_show(const std::vector<Stroke>& strokes, const Vec3& star
     return result;
 }
 
+bool Show::has_light() const {
+    return std::ranges::any_of(waypoints,
+                               [](const Waypoint& point) { return !point.color.is_off(); });
+}
+
 std::optional<Show> path_from_text(const std::string& text) {
     Show path;
     std::istringstream lines(text);
@@ -91,6 +96,16 @@ std::optional<Show> path_from_text(const std::string& text) {
         if (!(fields >> point.time_s >> point.position_m.x >> point.position_m.y >>
               point.position_m.z))
             return std::nullopt;
+        if (int red = 0; fields >> red) {
+            int green = 0;
+            int blue = 0;
+            int white = 0;
+            if (!(fields >> green >> blue >> white)) return std::nullopt;
+            const auto level = [](int value) {
+                return static_cast<std::uint8_t>(std::clamp(value, 0, 255));
+            };
+            point.color = {level(red), level(green), level(blue), level(white)};
+        }
         path.waypoints.push_back(point);
     }
     return path;

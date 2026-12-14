@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace lpd {
@@ -18,6 +19,9 @@ class UdpSender {
     UdpSender& operator=(const UdpSender&) = delete;
 
     void send(const std::string& message);
+
+    // The oldest waiting answer, or nothing.
+    std::optional<std::string> receive();
 
   private:
     struct Impl;  // the operating-system socket details live in the .cpp file
