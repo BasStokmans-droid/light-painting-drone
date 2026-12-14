@@ -19,6 +19,8 @@
 // The calibration is kept in rift_calibration.txt (in the folder it runs from) unless
 // --calibration says otherwise. --dry-run goes through the same steps without a drone: nothing
 // is sent, the screen shows what would be.
+// Every Rift session writes a log (rift_flight_DATE-TIME.csv or dryrun_..., or --log FILE).
+// lpd_flight_fit reads from it how the drone behaved, for the simulator.
 //
 // Flying (webcams or Rift): Space takes control and holds home (home is where the drone is, if H
 // did not set it), or hands back to the remote. C flies the calibration, always from home:
@@ -65,6 +67,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "lpd/bridge_link.hpp"
@@ -409,13 +412,12 @@ class Flight {
     void start_circle(double now_s, lpd::CirclePlane plane) {
         const bool flat = plane == lpd::CirclePlane::kHorizontal;
         if (in_control_ && session_.start_circle(now_s, plane)) {
-            std::cout << "Now circling " << (flat ? "flat" : "upright")
-                      << ": one lap of 30 cm radius, about 24 s. X stops it.\n";
+            say(std::format("Now circling {}: one lap of 30 cm radius, about 24 s. X stops it.",
+                            flat ? "flat" : "upright"));
             shown_stage_ = session_.stage();
             return;
         }
-        std::cout << (in_control_ ? session_.path_end() : "circle not started: not in control")
-                  << "\n";
+        say(in_control_ ? session_.path_end() : "circle not started: not in control");
     }
 
     void stop_path() { session_.stop_path(); }
@@ -427,17 +429,16 @@ class Flight {
         const std::string text{std::istreambuf_iterator<char>(file), {}};
         const auto path = file ? lpd::path_from_text(text) : std::nullopt;
         if (!path) {
-            std::cout << "path not started: could not read " << path_file << "\n";
+            say("path not started: could not read " + path_file);
             return;
         }
         if (in_control_ && session_.start_path(now_s, *path)) {
-            std::cout << std::format("Now flying the path in {}: {:.0f} s. X stops it.\n",
-                                     path_file, path->duration_s());
+            say(std::format("Now flying the path in {}: {:.0f} s. X stops it.", path_file,
+                            path->duration_s()));
             shown_stage_ = session_.stage();
             return;
         }
-        std::cout << (in_control_ ? session_.path_end() : "path not started: not in control")
-                  << "\n";
+        say(in_control_ ? session_.path_end() : "path not started: not in control");
     }
 
     // B starts recording the flight box: carry the drone (motors off, light on) along the edges
@@ -510,7 +511,22 @@ class Flight {
         return command;
     }
 
+    const std::optional<lpd::Calibration>& calibration() const { return session_.calibration(); }
+    // What happened since the last call (why a calibration was refused, a circle done), for the
+    // log, without commas.
+    std::string take_events() {
+        std::ranges::replace(events_, ',', ';');
+        return std::exchange(events_, {});
+    }
+
   private:
+    // Prints something that happened, and keeps it for the log.
+    void say(const std::string& text) {
+        std::cout << text << "\n";
+        if (!events_.empty()) events_ += " / ";
+        events_ += text;
+    }
+
     void load_calibration(bool with_side) {
         if (calibration_path_.empty()) return;
         std::ifstream file(calibration_path_);
@@ -607,12 +623,12 @@ class Flight {
                 notice_ = {"Calibration refused: " + calibrator.failure(), false,
                            now_s + kNoticeTime_s};
             }
-            std::cout << notice_.text << "\n";
+            say(notice_.text);
         }
         if (before == lpd::HoldStage::kFollowing) {
             const std::string& end = session_.path_end();
-            notice_ = {end, end == "circle done", now_s + kNoticeTime_s};
-            std::cout << end << "\n";
+            notice_ = {end, end.ends_with(" done"), now_s + kNoticeTime_s};
+            say(end);
         }
         std::cout << "Now " << stage_name(shown_stage_) << "\n";
     }
@@ -624,6 +640,7 @@ class Flight {
     std::optional<lpd::BoxRecorder> box_recorder_;  // while B records the flight box
     std::optional<lpd::RecordedBox> recorded_box_;  // placed around home every round
     bool with_side_ = false;
+    std::string events_;  // since the last log row
     bool in_control_ = false;
     lpd::HoldStage shown_stage_ = lpd::HoldStage::kHovering;
     Notice notice_;
@@ -1034,6 +1051,24 @@ void write_rift_columns(std::ofstream& log, const std::optional<lpd::LedDetectio
         log << ",,";
 }
 
+// The calibration in use, an empty cell for a scale there is not.
+void write_scales(std::ofstream& log, const std::optional<lpd::Calibration>& calibration) {
+    if (!calibration) {
+        log << ",,,,";
+        return;
+    }
+    log << std::format("{:.2f},{:.2f},", calibration->right.px_per_m, calibration->up.px_per_m);
+    for (const auto& scale : {calibration->forward, calibration->side_up})
+        log << (scale ? std::format("{:.2f},", scale->px_per_m) : std::string{","});
+}
+
+// "rift_flight_20261212-124204.csv", or "dryrun_...", in the folder it runs from.
+std::string rift_log_name(bool dry_run) {
+    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    return std::format("{}_{:%Y%m%d-%H%M%S}.csv", dry_run ? "dryrun" : "rift_flight",
+                       std::chrono::zoned_time{std::chrono::current_zone(), now});
+}
+
 int run_rift(const Options& options) {
     std::optional<lpd::UdpReceiver> receiver;
     try {
@@ -1042,17 +1077,18 @@ int run_rift(const Options& options) {
         std::cerr << error.what() << "\n";
         return 1;
     }
-    std::ofstream log;
-    if (!options.log.empty()) {
-        log.open(options.log);
-        if (!log) {
-            std::cerr << "Could not open the log file " << options.log << ".\n";
-            return 1;
-        }
-        log << "time_s,front_usable,front_x_px,front_y_px,front_offset_x_px,front_offset_y_px,"
-               "side_usable,side_x_px,side_y_px,side_offset_x_px,side_offset_y_px,stage,"
-               "right_mps,up_mps,forward_mps,front_state,side_state,caution\n";
+    // Every session is logged, so there is always data to learn from (see lpd_flight_fit).
+    const std::string log_path = options.log.empty() ? rift_log_name(options.dry_run) : options.log;
+    std::ofstream log(log_path);
+    if (!log) {
+        std::cerr << "Could not open the log file " << log_path << ".\n";
+        return 1;
     }
+    std::cout << "Logging to " << log_path << ".\n";
+    log << "time_s,front_usable,front_x_px,front_y_px,front_offset_x_px,front_offset_y_px,"
+           "side_usable,side_x_px,side_y_px,side_offset_x_px,side_offset_y_px,stage,"
+           "right_mps,up_mps,forward_mps,front_state,side_state,caution,"
+           "right_px_per_m,up_px_per_m,forward_px_per_m,side_up_px_per_m,event\n";
     RiftView front{.name = options.rift_front};
     RiftView side{.name = options.rift_side};
     // With a side sensor the nudges include forward. Without one ("none", which no serial number
@@ -1102,21 +1138,22 @@ int run_rift(const Options& options) {
         if (side_refused) ++side.refused_count;
         const std::string front_status = rift_status(front, now_s, front_refused);
         const std::string side_status = rift_status(side, now_s, side_refused);
-        if (log.is_open()) {
-            log << std::format("{:.3f},", now_s);
-            write_rift_columns(log, front_marker, front.home);
-            write_rift_columns(log, side_marker, side.home);
-            // The texts have no commas, so each stays one column.
-            log << std::format("{},{:.3f},{:.3f},{:.3f},{},{},{}\n", stage, command.right_mps,
-                               command.up_mps, command.forward_mps, front_status, side_status,
-                               flight ? flight->caution() : std::string{});
-        }
+        log << std::format("{:.3f},", now_s);
+        write_rift_columns(log, front_marker, front.home);
+        write_rift_columns(log, side_marker, side.home);
+        // The texts have no commas, so each stays one column.
+        log << std::format("{},{:.3f},{:.3f},{:.3f},{},{},{},", stage, command.right_mps,
+                           command.up_mps, command.forward_mps, front_status, side_status,
+                           flight ? flight->caution() : std::string{});
+        write_scales(log, flight ? flight->calibration() : std::nullopt);
+        log << (flight ? flight->take_events() : std::string{}) << "\n";
         if (now_s >= next_report_s) {
             std::cout << "front: " << front_status << "   side: " << side_status << "   " << label;
             if (flight && !flight->caution().empty())
                 std::cout << "   (" << flight->caution() << ")";
             std::cout << "\n";
             next_report_s += 1.0;
+            log.flush();  // a crash loses a second at most
         }
 
         canvas.setTo(cv::Scalar{20, 20, 20});

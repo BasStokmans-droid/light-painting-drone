@@ -542,3 +542,32 @@ recording one showed three mistakes:
 Now the box is kept as the sensors see it, in pixels, and placed around the home and calibration of that moment. A
 jump check skips reflections instead of the 80 cm limit. It is only right as long as the sensors are not moved.
 Tests only: the new recording has not been tried with the real sensors. 155 automated tests pass.
+
+## 2026-12-12: every flight is now data for the simulator
+
+Why the first calibration of today's flight was refused could not be looked up: the reason was only on the screen.
+Now every session with the Rift sensors, dry runs included, writes its own log file. It also holds the calibration
+in use and what happened (a refused calibration and why, a circle or path that ended). It is written to disk every
+second, so a crash loses little.
+
+`lpd_flight_fit` reads those logs and works out how the drone answers commands: how late a command arrives, how
+fast the speed follows, and how much the air pushes. It flies a simple drone model through the recorded commands
+with every combination of delay and response, and keeps the one that moves most like the real drone. On simulated
+flights it finds the values that were put in.
+
+The flight with the two circles gives:
+
+| Direction | Delay | Response | Together | Unexplained push | Movement explained |
+|---|---|---|---|---|---|
+| Right | 0.16 s | 0.40 s | 0.56 s | 2.9 cm/s | 81% |
+| Up | 0.16 s | 0.15 s | 0.31 s | 1.3 cm/s | 89% |
+| Forward | 0.02 s | 0.58 s | 0.60 s | 1.8 cm/s | 80% |
+
+- The simulator uses 0.2 s and 0.35 s, 0.55 s together. That fits right and forward. Up and down reacts faster than
+  the simulator says.
+- Delay and response are hard to tell apart in these flights; their sum is the reliable part. The "push" also holds
+  sensor noise and calibration errors, so the real gusts are weaker.
+- The flights of 3 December fit much worse (1 to 80% explained). In one, the front sensor had followed a wrong spot.
+- The simulator's values are unchanged: one good flight is too little to tune on. The next flights will tell.
+
+158 automated tests pass. The new logging ran in a dry run without sensors, not in a flight yet.

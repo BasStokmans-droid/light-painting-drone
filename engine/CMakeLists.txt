@@ -8,7 +8,7 @@ add_library(lpd_core
     src/shows.cpp
     src/checks.cpp
     src/sim_drone.cpp
-    src/sim_camera.cpp src/flight_box.cpp
+    src/sim_camera.cpp src/flight_box.cpp src/response_fit.cpp
     src/controller.cpp
     src/axis_hold.cpp
     src/circle_path.cpp
@@ -78,6 +78,9 @@ target_link_libraries(lpd_tracker PRIVATE lpd_tracking lpd_net opencv_imgcodecs 
 
 add_executable(lpd_flight_sim apps/flight_sim_main.cpp)
 target_link_libraries(lpd_flight_sim PRIVATE lpd_tracking lpd_warnings)
+
+add_executable(lpd_flight_fit apps/flight_fit_main.cpp)
+target_link_libraries(lpd_flight_fit PRIVATE lpd_tracking lpd_warnings)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)
