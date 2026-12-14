@@ -713,6 +713,12 @@ class Flight {
                 return tell(now_s, name + " not started: it is too big for the flight space",
                             false);
             move_home(home->front, home->side, front_home, side_home);
+            // The fit looks at the slanted walls, start_path at a straight box around home: on
+            // 2026-12-14 that refused a path that filled the space, for 2 cm. Both must agree.
+            if (fill)
+                if (const auto around = lpd::space_around_home(corners_, *session_.calibration(),
+                                                               home->front, home->side))
+                    path_ = lpd::shrunk_to_fit(path_, around->walls, kMargin_m);
             tell(now_s, "flying to where the " + name + " has the most room. X stops it.", true);
         }
         waiting_since_s_ = now_s;

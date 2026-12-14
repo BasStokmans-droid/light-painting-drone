@@ -452,3 +452,15 @@ TEST(FlightSpace, TheNoseMayPointAtTheSideSensor) {
     EXPECT_NEAR(to.y - from.y, -0.3, 0.08);
     EXPECT_NEAR(to.z, from.z, 0.05);
 }
+
+TEST(FlightSpace, ShrinksAPathUntilItStaysFarEnoughFromTheWalls) {
+    const lpd::FlightBox walls{.min = {-0.5, -0.5, -0.5}, .max = {0.5, 0.5, 0.5}};
+    // 42 cm back, with 10 cm to keep: 2 cm too far.
+    const auto path = *lpd::path_from_text("0 0 0 0\n5 0 -0.42 0\n");
+    const double back_m = lpd::shrunk_to_fit(path, walls, 0.10).waypoints.back().position_m.y;
+    EXPECT_GE(back_m, -0.40);
+    EXPECT_LT(back_m, -0.38);
+    // One that fits stays as it is.
+    const auto small = *lpd::path_from_text("0 0 0 0\n5 0 -0.39 0\n");
+    EXPECT_EQ(lpd::shrunk_to_fit(small, walls, 0.10).waypoints.back().position_m.y, -0.39);
+}

@@ -297,6 +297,19 @@ Show enlarged(const Show& path, double times) {
     return result;
 }
 
+Show shrunk_to_fit(const Show& path, const FlightBox& walls, double margin_m) {
+    Show result = path;
+    for (double times = 1.0; times > 0.5; times -= 0.02) {
+        result = enlarged(path, times);
+        const bool fits = std::ranges::all_of(result.waypoints, [&](const Waypoint& point) {
+            const Vec3& at = point.position_m;
+            return nearest_wall(walls, {at.x, at.y, at.z}).distance_m >= margin_m;
+        });
+        if (fits) break;
+    }
+    return result;
+}
+
 Show rest_of(const Show& path, double from_s) {
     constexpr double kOverlap_s = 0.5;
     constexpr double kTravel_mps = 0.14;

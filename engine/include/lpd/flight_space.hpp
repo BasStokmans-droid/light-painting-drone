@@ -77,6 +77,9 @@ std::optional<PathFit> biggest_fit(const std::vector<SpaceCorner>& corners, cons
                                    double margin_m);
 // The path that many times as big, its lines drawn as fast as before.
 Show enlarged(const Show& path, double times);
+// The path, made smaller in steps of 2% until it stays this far from these walls. At half its size
+// it gives up: start_path then says which wall is too close.
+Show shrunk_to_fit(const Show& path, const FlightBox& walls, double margin_m);
 // What is left of a path that stopped at from_s: dark from home to where it stopped, half a second
 // back so the line joins up, and on from there.
 Show rest_of(const Show& path, double from_s);

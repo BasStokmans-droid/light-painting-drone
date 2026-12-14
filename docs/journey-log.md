@@ -858,3 +858,12 @@ behind, so during the word it ran between 22% and 98% of its speed: stop and go.
 - The guard that keeps the drone away from the walls is the same.
 - The front sensor stopped sending pictures (0 per second) after two hours; starting its program again helped, at the
   second try.
+
+**The sea was refused, twice, for 2 cm.** The drone flew to its starting point and held there, but after 20 seconds
+the program said "home is 2 cm too close to the back wall". Two parts measured the walls differently: the one that
+makes a drawing as big as fits looks at the slanted walls, the last check before flying at a straight box. Repeated
+with the same calibration: 8.2 cm to the back wall, where 10 is needed. Now the drawing shrinks until both agree; the
+sea became 4% smaller. No check was removed.
+
+- A mistake in checking: the tests are in two programs, and for the change in the waiting only the one without its test
+  had been run. Both run now, and all tests pass.
