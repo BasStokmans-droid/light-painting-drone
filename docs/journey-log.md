@@ -867,3 +867,14 @@ sea became 4% smaller. No check was removed.
 
 - A mistake in checking: the tests are in two programs, and for the change in the waiting only the one without its test
   had been run. Both run now, and all tests pass.
+
+**The sea flew, smoothly.** The whole 3D drawing on the real drone, from start to finish in 122 seconds (103 planned),
+with the light. Neither sensor lost the marker. The path ran at 93% of its speed most of the time, against 72% for the
+word before it. Judged by eye by the pilot: much smoother than everything before. The change in the waiting works on
+hardware.
+
+- The light was slightly off in time. The path hardly waits any more, so the drone now is about 0.3 seconds behind it,
+  while the light still follows the path: it goes on and off too early. Next: make the light just as late.
+- The things in the sea stand too close together. The room is the limit: the space is about 2 by 2 by 2 m.
+- Next: a bigger space, with the sensors farther away, for one large drawing. First to be measured there: from how far
+  the sensors still see the marker, and how exact they are at that distance.
