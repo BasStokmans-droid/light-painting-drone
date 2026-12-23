@@ -9,6 +9,7 @@
 //   lpd_shape_path sea   > paths/sea.txt     a jellyfish, cells, seaweed and a fish over a seabed
 //   lpd_shape_path fox   > paths/fox.txt     a sitting fox from the side, flat, in one line
 //   lpd_shape_path black-hole > paths/black_hole.txt   a black hole, its disc and bent starlight
+//   lpd_shape_path water-lily > paths/water_lily.txt   a water lily with three crowns of petals
 
 #include <algorithm>
 #include <array>
@@ -393,6 +394,53 @@ void black_hole(Pen& pen) {
     turn(0.93, 0.84, 0.20, 8);
 }
 
+// A water lily that opens above the water: three crowns of petals inside each other, all in the
+// full depth of the space. Every crown is one closed line that goes up and down each petal in turn.
+void water_lily(Pen& pen) {
+    const auto at = [](double right, double nearer, double up) {
+        // The same proportions as the black hole, and less deep than wide to fit the space.
+        return lpd::Vec3{-0.78 * right, 0.72 * 0.68 * nearer, up};
+    };
+    const auto ripple = [&](double radius) {
+        trace(pen,
+              [&](double t) {
+                  const double angle = kTurn * (0.5 + 1.04 * t);
+                  return at(radius * std::cos(angle), radius * std::sin(angle), -0.58);
+              },
+              60, {.g = 50, .b = 255});
+    };
+    struct Crown {
+        int petals;
+        double foot, reach;   // how far from the middle a petal begins and ends
+        double height, bend;  // how high it comes; more bend is a flatter start
+        double turned;        // where the first petal points, in turns
+    };
+    const auto crown = [&](const Crown& c, lpd::Rgbw color) {
+        const auto where = [&](double t) {
+            const double place = t * c.petals;
+            const double petal = std::floor(place);
+            const double side = 2.0 * (place - petal) - 1.0;  // -1 to 0 goes up, 0 to 1 down
+            const double out = 0.5 + 0.5 * std::cos(kTurn / 2.0 * side);
+            const double wide = 0.42 * std::pow(1.0 - std::pow(out, 2.4), 0.75) / c.petals;
+            const double angle =
+                kTurn * (c.turned + petal / c.petals + (side < 0.0 ? -wide : wide));
+            const double radius = c.foot + (c.reach - c.foot) * out;
+            return at(radius * std::cos(angle), radius * std::sin(angle),
+                      -0.34 + c.height * std::pow(out, c.bend));
+        };
+        trace(pen, [&](double t) { return where(1.01 * t); }, 40 * c.petals, color);
+    };
+    ripple(0.93);
+    ripple(0.62);
+    // Odd numbers, so that the petals at the back show between the ones in front.
+    crown({.petals = 7, .foot = 0.24, .reach = 0.93, .height = 0.44, .bend = 1.8, .turned = 0.25},
+          {.r = 255, .b = 130});
+    crown({.petals = 5, .foot = 0.17, .reach = 0.64, .height = 0.82, .bend = 1.3, .turned = 0.75},
+          {.r = 255, .g = 30, .b = 40});
+    crown({.petals = 3, .foot = 0.10, .reach = 0.30, .height = 1.0, .bend = 1.0, .turned = 0.25},
+          {.r = 255, .g = 80});
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -412,9 +460,11 @@ int main(int argc, char** argv) {
         sea(pen);
     else if (shape == "black-hole")
         black_hole(pen);
+    else if (shape == "water-lily")
+        water_lily(pen);
     if (pen.path().waypoints.empty()) {
-        std::cerr
-            << "Usage: lpd_shape_path tree, rings, knot, butterfly, fox, sea or black-hole.\n";
+        std::cerr << "Usage: lpd_shape_path tree, rings, knot, butterfly, fox, sea, black-hole or "
+                     "water-lily.\n";
         return 1;
     }
     std::cout << "# " << shape << ", made with lpd_shape_path.\n";
