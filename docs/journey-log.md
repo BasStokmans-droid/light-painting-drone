@@ -893,3 +893,14 @@ hole, the way a black hole bends the light behind it. `lpd_shape_path black-hole
   good with that, so the black hole gets its real test in the air.
 - With the space and calibration of 14 December it fits: about 1.8 m wide, 1.15 m high and 0.95 m deep, 97 seconds
   planned.
+
+## 2026-12-24: a water lily (calculated, not flown yet)
+
+The second drawing for the whole space: a water lily above two rings in the water. Three crowns of petals, from pink
+outside to a golden heart. `lpd_shape_path water-lily` writes it, in five lines: every crown is one line that goes up
+and down each petal in turn.
+
+- With 8, 6 and 4 petals, the ones at the back were hidden exactly behind the ones in front. With 7, 5 and 3 they show
+  in between.
+- With the space and calibration of 14 December it fits: about 1.6 m wide, 1.1 m high and 1.1 m deep, 150 seconds
+  planned.
