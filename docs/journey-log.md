@@ -878,3 +878,18 @@ hardware.
 - The things in the sea stand too close together. The room is the limit: the space is about 2 by 2 by 2 m.
 - Next: a bigger space, with the sensors farther away, for one large drawing. First to be measured there: from how far
   the sensors still see the marker, and how exact they are at that distance.
+
+## 2026-12-23: a black hole (calculated, not flown yet)
+
+The first drawing meant to fill the whole space in all three directions. A blue ring around the hole, and four discs of
+hot gas, from gold inside to deep red outside. They pass in front as a flat plate, and their far side climbs over the
+hole, the way a black hole bends the light behind it. `lpd_shape_path black-hole` writes it, in five lines.
+
+- It was chosen from several ideas, drawn as a camera would see them: a lotus, a planet, a phoenix, a knot and a drone
+  that draws itself.
+- That preview was checked first: the measured sea flight drawn with it looks almost the same as the real photo.
+- Earlier versions had a star that was torn apart, all in one line. That line made the picture messy, so it went.
+- The preview also showed that the drone drifts about 6 cm sideways and 2 cm up and down, in slow waves. The sea looked
+  good with that, so the black hole gets its real test in the air.
+- With the space and calibration of 14 December it fits: about 1.8 m wide, 1.15 m high and 0.95 m deep, 97 seconds
+  planned.
