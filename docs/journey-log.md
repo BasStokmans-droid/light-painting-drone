@@ -878,3 +878,15 @@ hardware.
 - The things in the sea stand too close together. The room is the limit: the space is about 2 by 2 by 2 m.
 - Next: a bigger space, with the sensors farther away, for one large drawing. First to be measured there: from how far
   the sensors still see the marker, and how exact they are at that distance.
+
+## 2026-12-23: a garden gnome (calculated, not flown yet)
+
+A new drawing after an example picture: a gnome with a pointed hat, a beard and a mushroom in its hand. `lpd_shape_path
+gnome` writes it, in 13 lines and four colours.
+
+- The photos of the sea showed that the strip of LEDs draws ribbons about 6.5 cm wide. So the gnome is wider than the
+  example, with fewer hairs in the beard, and the preview now draws ribbons as well.
+- Every line stands still for half a second before its light goes out. The drone is about 0.3 seconds behind its path,
+  and that cost the sea the ends of its lines. The light itself is not later yet; that is still to do.
+- With the space and calibration of 14 December it fits: about 1.4 m wide and 1.6 m high, 88 seconds planned. With the
+  wobble of the sea flight added, it can still be recognised as a gnome.

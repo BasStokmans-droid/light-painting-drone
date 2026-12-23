@@ -6,8 +6,9 @@
 //   lpd_shape_path rings > paths/rings.txt   three rings through each other, like a globe
 //   lpd_shape_path knot  > paths/knot.txt    one line knotted through itself, in all colours
 //   lpd_shape_path butterfly > paths/butterfly.txt   four wings in a V, left and right the same
-//   lpd_shape_path sea > paths/sea.txt      a jellyfish over a seabed, with cells, seaweed and a
-//   fish lpd_shape_path fox > paths/fox.txt      a sitting fox from the side, flat, in one line
+//   lpd_shape_path sea   > paths/sea.txt     a jellyfish, cells, seaweed and a fish over a seabed
+//   lpd_shape_path fox   > paths/fox.txt     a sitting fox from the side, flat, in one line
+//   lpd_shape_path gnome > paths/gnome.txt   a garden gnome with a mushroom, flat
 
 #include <algorithm>
 #include <array>
@@ -181,46 +182,49 @@ void butterfly(Pen& pen) {
     wing(kBack, -1.0, false, 0.33, 0.33);
 }
 
+// A place on a flat sheet that faces the viewer.
+struct Point {
+    double right = 0.0;  // to the viewer's right: the drone's left
+    double up = 0.0;
+};
+lpd::Vec3 on_sheet(const Point& p) {
+    // Narrower on paper: on 2026-12-14 a metre sideways by the calibration really was 1.68 m, and a
+    // metre up 1.32 m.
+    constexpr double kNarrower = 0.8;
+    return {-p.right * kNarrower, 0.0, p.up};
+}
+// A round line through all these points (a Catmull-Rom curve).
+void curve(Pen& pen, const std::vector<Point>& points, lpd::Rgbw color) {
+    constexpr int kSteps = 6;  // between two points
+    for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+        const Point& a = points[i == 0 ? 0 : i - 1];
+        const Point& b = points[i];
+        const Point& c = points[i + 1];
+        const Point& d = points[std::min(i + 2, points.size() - 1)];
+        for (int step = 1; step <= kSteps; ++step) {
+            const double t = static_cast<double>(step) / kSteps;
+            const auto mix = [t](double p, double q, double r, double s) {
+                return 0.5 * (2.0 * q + (r - p) * t + (2.0 * p - 5.0 * q + 4.0 * r - s) * t * t +
+                              (3.0 * q - p - 3.0 * r + s) * t * t * t);
+            };
+            pen.go(on_sheet({mix(a.right, b.right, c.right, d.right), mix(a.up, b.up, c.up, d.up)}),
+                   kDraw_mps, color);
+        }
+    }
+}
+
 // Flat, from the side: a sitting fox in one closed line. Made for a drone that wobbles a few
 // centimetres: round lines that stay well apart, so a wobble looks like a pencil stroke, and the
 // line ends where it starts, under the bright dot of the nose, so nobody sees whether the ends
 // meet.
 void fox(Pen& pen) {
-    constexpr double kHeight_m = 1.0;
-    // Narrower on paper: on 2026-12-14 a metre sideways by the calibration really was 1.68 m, and a
-    // metre up 1.32 m.
-    constexpr double kWidth_m = 0.8;
-    constexpr int kSteps = 6;  // between two points
     constexpr lpd::Rgbw kOrange{.r = 255, .g = 80};
     constexpr lpd::Rgbw kWhite{.w = 255};
-    struct Point {
-        double right = 0.0;  // to the viewer's right: the drone's left
-        double up = 0.0;
-    };
-    const auto at = [](const Point& p) {
-        return lpd::Vec3{-p.right * kWidth_m, 0.0, p.up * kHeight_m};
-    };
-    // A round line through all these points (a Catmull-Rom curve).
     const auto round = [&](const std::vector<Point>& points, lpd::Rgbw color) {
-        for (std::size_t i = 0; i + 1 < points.size(); ++i) {
-            const Point& a = points[i == 0 ? 0 : i - 1];
-            const Point& b = points[i];
-            const Point& c = points[i + 1];
-            const Point& d = points[std::min(i + 2, points.size() - 1)];
-            for (int step = 1; step <= kSteps; ++step) {
-                const double t = static_cast<double>(step) / kSteps;
-                const auto mix = [t](double p, double q, double r, double s) {
-                    return 0.5 *
-                           (2.0 * q + (r - p) * t + (2.0 * p - 5.0 * q + 4.0 * r - s) * t * t +
-                            (3.0 * q - p - 3.0 * r + s) * t * t * t);
-                };
-                pen.go(at({mix(a.right, b.right, c.right, d.right), mix(a.up, b.up, c.up, d.up)}),
-                       kDraw_mps, color);
-            }
-        }
+        curve(pen, points, color);
     };
     const auto dot = [&](const Point& p) {
-        start_line(pen, at(p));
+        start_line(pen, on_sheet(p));
         pen.wait(1.5, kWhite);
     };
     constexpr Point kNose{-0.50, 0.20};
@@ -243,6 +247,101 @@ void fox(Pen& pen) {
     round({{-0.30, -0.49}, {-0.23, -0.30}, {-0.26, -0.10}, {-0.23, 0.05}, {-0.34, 0.11}, kNose},
           kWhite);
     pen.wait(1.0, kWhite);
+}
+
+// Flat: a garden gnome with a mushroom in its hand. The strip of LEDs draws ribbons about 6.5 cm
+// wide, so lines side by side stay twice that apart. Every line stands still for a moment before
+// the light goes out: the drone is about 0.3 s behind, and the end would be missing.
+void gnome(Pen& pen) {
+    constexpr double kCatchUp_s = 0.5;
+    constexpr lpd::Rgbw kHat{.g = 30, .b = 255};
+    constexpr lpd::Rgbw kSkin{.r = 255, .g = 110};
+    constexpr lpd::Rgbw kBeard{.w = 255};
+    constexpr lpd::Rgbw kMushroom{.r = 255};
+    // One line through the points; parts are joined with a sharp corner between them.
+    const auto line = [&](lpd::Rgbw color, const std::vector<std::vector<Point>>& parts) {
+        start_line(pen, on_sheet(parts.front().front()));
+        for (const auto& part : parts) curve(pen, part, color);
+        pen.wait(kCatchUp_s, color);
+    };
+    // From the left shoe up over the hat, down the face and the beard, to the right shoe.
+    line(kHat, {{{-0.118, -0.429},
+                 {-0.153, -0.350},
+                 {-0.236, -0.311},
+                 {-0.327, -0.344},
+                 {-0.375, -0.423},
+                 {-0.313, -0.453},
+                 {-0.202, -0.453},
+                 {-0.118, -0.429},
+                 {-0.139, -0.381}}});
+    line(kSkin, {{{-0.202, -0.260},
+                  {-0.257, -0.284},
+                  {-0.309, -0.242},
+                  {-0.330, -0.145},
+                  {-0.313, -0.048},
+                  {-0.268, 0.024}}});
+    line(kHat, {{{-0.292, 0.115},
+                 {-0.292, 0.163},
+                 {-0.222, 0.193},
+                 {-0.174, 0.260},
+                 {-0.153, 0.344},
+                 {-0.104, 0.429},
+                 {-0.063, 0.498}},
+                {{-0.063, 0.498},
+                 {-0.021, 0.417},
+                 {0.042, 0.350},
+                 {0.063, 0.272},
+                 {0.118, 0.205},
+                 {0.202, 0.181},
+                 {0.222, 0.127},
+                 {0.174, 0.094},
+                 {0.090, 0.112},
+                 {-0.035, 0.151},
+                 {-0.160, 0.112},
+                 {-0.243, 0.091},
+                 {-0.292, 0.115},
+                 {-0.292, 0.163}}});
+    line(kHat, {{{-0.118, 0.254}, {-0.063, 0.284}, {0.007, 0.275}}});
+    line(kSkin, {{{0.069, 0.054},
+                  {0.035, 0.097},
+                  {-0.035, 0.112},
+                  {-0.104, 0.097},
+                  {-0.139, 0.054},
+                  {-0.104, 0.012},
+                  {-0.035, -0.003},
+                  {0.035, 0.012},
+                  {0.069, 0.054},
+                  {0.035, 0.097}}});
+    line(
+        kBeard,
+        {{{0.045, -0.054}, {0.010, -0.079}, {-0.035, -0.088}, {-0.080, -0.079}, {-0.115, -0.054}}});
+    line(kBeard, {{{-0.101, -0.157}, {-0.111, -0.211}, {-0.090, -0.266}}});
+    line(kBeard, {{{0.021, -0.266}, {0.042, -0.211}, {0.031, -0.157}}});
+    line(kBeard, {{{-0.202, 0.054}, {-0.219, -0.048}, {-0.181, -0.121}},
+                  {{-0.181, -0.121}, {-0.202, -0.187}, {-0.146, -0.260}},
+                  {{-0.146, -0.260}, {-0.125, -0.338}, {-0.035, -0.417}},
+                  {{-0.035, -0.417}, {0.056, -0.338}, {0.076, -0.260}},
+                  {{0.076, -0.260}, {0.132, -0.187}, {0.111, -0.121}},
+                  {{0.111, -0.121}, {0.149, -0.048}, {0.132, 0.054}}});
+    line(kSkin, {{{0.198, 0.024},
+                  {0.236, -0.054},
+                  {0.226, -0.163},
+                  {0.257, -0.242},
+                  {0.323, -0.248},
+                  {0.361, -0.199}}});
+    line(kBeard, {{{0.372, -0.187}, {0.361, -0.133}, {0.365, -0.085}}});
+    line(kMushroom,
+         {{{0.268, -0.073}, {0.295, -0.006}, {0.365, 0.030}, {0.434, -0.006}, {0.462, -0.073}},
+          {{0.462, -0.073}, {0.365, -0.091}, {0.268, -0.073}}});
+    line(kHat, {{{0.069, -0.435},
+                 {0.104, -0.356},
+                 {0.188, -0.317},
+                 {0.278, -0.350},
+                 {0.327, -0.429},
+                 {0.264, -0.459},
+                 {0.153, -0.459},
+                 {0.069, -0.435},
+                 {0.090, -0.387}}});
 }
 
 // A world that fills the space. One colour per thing, and only round lines, as things in water
@@ -356,8 +455,10 @@ int main(int argc, char** argv) {
         fox(pen);
     else if (shape == "sea")
         sea(pen);
+    else if (shape == "gnome")
+        gnome(pen);
     if (pen.path().waypoints.empty()) {
-        std::cerr << "Usage: lpd_shape_path tree, rings, knot, butterfly, fox or sea.\n";
+        std::cerr << "Usage: lpd_shape_path tree, rings, knot, butterfly, fox, sea or gnome.\n";
         return 1;
     }
     std::cout << "# " << shape << ", made with lpd_shape_path.\n";
