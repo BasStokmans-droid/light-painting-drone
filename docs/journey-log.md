@@ -879,14 +879,20 @@ hardware.
 - Next: a bigger space, with the sensors farther away, for one large drawing. First to be measured there: from how far
   the sensors still see the marker, and how exact they are at that distance.
 
-## 2026-12-23: a garden gnome (calculated, not flown yet)
+## 2026-12-23: a garden gnome in its world (calculated, not flown yet)
 
-A new drawing after an example picture: a gnome with a pointed hat, a beard and a mushroom in its hand. `lpd_shape_path
-gnome` writes it, in 13 lines and four colours.
+A new drawing after an example picture: a gnome with a red hat and shoes, amber nose and arms, and a white beard. Around
+it a meadow, two mushrooms, two hills, a rising sun and a star. `lpd_shape_path gnome` writes it, in 23 lines and four
+colours. The first version, a blue gnome without a world, was replaced the same evening.
 
-- The photos of the sea showed that the strip of LEDs draws ribbons about 6.5 cm wide. So the gnome is wider than the
-  example, with fewer hairs in the beard, and the preview now draws ribbons as well.
+- The colours were matched with a photo instead of guessed. In the photo of the sea, 255 red with 70 green came out
+  orange and with 170 green lime. The amber of the example lies in between, at about 95. The white of the light has not
+  been photographed yet, so that one still needs a test photo.
+- One wrong conclusion on the way: the white seemed to come out blue in the photo of the letters. The flight log showed
+  that those letters were purple.
+- The strip of LEDs draws ribbons about 6.5 cm wide. So the gnome is wider than the example, with fewer hairs in the
+  beard, and the preview now draws ribbons as well.
+- A star of five crossing lines became a blob in the preview with wobble. Only its outline stays readable.
 - Every line stands still for half a second before its light goes out. The drone is about 0.3 seconds behind its path,
   and that cost the sea the ends of its lines. The light itself is not later yet; that is still to do.
-- With the space and calibration of 14 December it fits: about 1.4 m wide and 1.6 m high, 88 seconds planned. With the
-  wobble of the sea flight added, it can still be recognised as a gnome.
+- With the space and calibration of 14 December it fits: about 1.85 m wide and 1.5 m high, 143 seconds planned.

@@ -8,7 +8,7 @@
 //   lpd_shape_path butterfly > paths/butterfly.txt   four wings in a V, left and right the same
 //   lpd_shape_path sea   > paths/sea.txt     a jellyfish, cells, seaweed and a fish over a seabed
 //   lpd_shape_path fox   > paths/fox.txt     a sitting fox from the side, flat, in one line
-//   lpd_shape_path gnome > paths/gnome.txt   a garden gnome with a mushroom, flat
+//   lpd_shape_path gnome > paths/gnome.txt   a garden gnome in its world, flat
 
 #include <algorithm>
 #include <array>
@@ -249,99 +249,126 @@ void fox(Pen& pen) {
     pen.wait(1.0, kWhite);
 }
 
-// Flat: a garden gnome with a mushroom in its hand. The strip of LEDs draws ribbons about 6.5 cm
-// wide, so lines side by side stay twice that apart. Every line stands still for a moment before
-// the light goes out: the drone is about 0.3 s behind, and the end would be missing.
+// Flat: a garden gnome in its world: a meadow, two mushrooms, hills, a rising sun and a star. The
+// strip of LEDs draws ribbons about 6.5 cm wide, so lines side by side stay about twice that apart.
+// Light does not hide light, so nothing passes behind the gnome. Every line stands still for a
+// moment before the light goes out: the drone is about 0.3 s behind, and the end would be missing.
 void gnome(Pen& pen) {
     constexpr double kCatchUp_s = 0.5;
-    constexpr lpd::Rgbw kHat{.g = 30, .b = 255};
-    constexpr lpd::Rgbw kSkin{.r = 255, .g = 110};
-    constexpr lpd::Rgbw kBeard{.w = 255};
-    constexpr lpd::Rgbw kMushroom{.r = 255};
+    constexpr double kDot_s = 1.2;
+    constexpr lpd::Rgbw kRed{.r = 255};
+    // Worked out from the photo of the sea: there 70 green came out orange, and 170 lime.
+    constexpr lpd::Rgbw kAmber{.r = 255, .g = 95};
+    constexpr lpd::Rgbw kWhite{.w = 255};
+    constexpr lpd::Rgbw kPurple{.r = 85, .b = 128};  // half as bright: far away
+    using Line = std::vector<Point>;
     // One line through the points; parts are joined with a sharp corner between them.
-    const auto line = [&](lpd::Rgbw color, const std::vector<std::vector<Point>>& parts) {
+    const auto line = [&](lpd::Rgbw color, const std::vector<Line>& parts) {
         start_line(pen, on_sheet(parts.front().front()));
-        for (const auto& part : parts) curve(pen, part, color);
+        for (const Line& part : parts) curve(pen, part, color);
         pen.wait(kCatchUp_s, color);
     };
-    // From the left shoe up over the hat, down the face and the beard, to the right shoe.
-    line(kHat, {{{-0.118, -0.429},
-                 {-0.153, -0.350},
-                 {-0.236, -0.311},
-                 {-0.327, -0.344},
-                 {-0.375, -0.423},
-                 {-0.313, -0.453},
-                 {-0.202, -0.453},
-                 {-0.118, -0.429},
-                 {-0.139, -0.381}}});
-    line(kSkin, {{{-0.202, -0.260},
-                  {-0.257, -0.284},
-                  {-0.309, -0.242},
-                  {-0.330, -0.145},
-                  {-0.313, -0.048},
-                  {-0.268, 0.024}}});
-    line(kHat, {{{-0.292, 0.115},
-                 {-0.292, 0.163},
-                 {-0.222, 0.193},
-                 {-0.174, 0.260},
-                 {-0.153, 0.344},
-                 {-0.104, 0.429},
-                 {-0.063, 0.498}},
-                {{-0.063, 0.498},
-                 {-0.021, 0.417},
-                 {0.042, 0.350},
-                 {0.063, 0.272},
-                 {0.118, 0.205},
-                 {0.202, 0.181},
-                 {0.222, 0.127},
-                 {0.174, 0.094},
-                 {0.090, 0.112},
-                 {-0.035, 0.151},
-                 {-0.160, 0.112},
-                 {-0.243, 0.091},
-                 {-0.292, 0.115},
-                 {-0.292, 0.163}}});
-    line(kHat, {{{-0.118, 0.254}, {-0.063, 0.284}, {0.007, 0.275}}});
-    line(kSkin, {{{0.069, 0.054},
-                  {0.035, 0.097},
-                  {-0.035, 0.112},
-                  {-0.104, 0.097},
-                  {-0.139, 0.054},
-                  {-0.104, 0.012},
-                  {-0.035, -0.003},
-                  {0.035, 0.012},
-                  {0.069, 0.054},
-                  {0.035, 0.097}}});
-    line(
-        kBeard,
-        {{{0.045, -0.054}, {0.010, -0.079}, {-0.035, -0.088}, {-0.080, -0.079}, {-0.115, -0.054}}});
-    line(kBeard, {{{-0.101, -0.157}, {-0.111, -0.211}, {-0.090, -0.266}}});
-    line(kBeard, {{{0.021, -0.266}, {0.042, -0.211}, {0.031, -0.157}}});
-    line(kBeard, {{{-0.202, 0.054}, {-0.219, -0.048}, {-0.181, -0.121}},
-                  {{-0.181, -0.121}, {-0.202, -0.187}, {-0.146, -0.260}},
-                  {{-0.146, -0.260}, {-0.125, -0.338}, {-0.035, -0.417}},
-                  {{-0.035, -0.417}, {0.056, -0.338}, {0.076, -0.260}},
-                  {{0.076, -0.260}, {0.132, -0.187}, {0.111, -0.121}},
-                  {{0.111, -0.121}, {0.149, -0.048}, {0.132, 0.054}}});
-    line(kSkin, {{{0.198, 0.024},
-                  {0.236, -0.054},
-                  {0.226, -0.163},
-                  {0.257, -0.242},
-                  {0.323, -0.248},
-                  {0.361, -0.199}}});
-    line(kBeard, {{{0.372, -0.187}, {0.361, -0.133}, {0.365, -0.085}}});
-    line(kMushroom,
-         {{{0.268, -0.073}, {0.295, -0.006}, {0.365, 0.030}, {0.434, -0.006}, {0.462, -0.073}},
-          {{0.462, -0.073}, {0.365, -0.091}, {0.268, -0.073}}});
-    line(kHat, {{{0.069, -0.435},
-                 {0.104, -0.356},
-                 {0.188, -0.317},
-                 {0.278, -0.350},
-                 {0.327, -0.429},
-                 {0.264, -0.459},
-                 {0.153, -0.459},
-                 {0.069, -0.435},
-                 {0.090, -0.387}}});
+    const auto mirrored = [](Line points) {
+        for (Point& p : points) p.right = -p.right;
+        return points;
+    };
+    // Stands in the meadow; `cap` is how high its cap begins.
+    const auto mushroom = [&](double right, double cap) {
+        line(kWhite, {{{right, -0.42}, {right + 0.01, (cap - 0.45) / 2.0}, {right, cap - 0.03}}});
+        line(kRed, {{{right - 0.10, cap},
+                     {right - 0.07, cap + 0.08},
+                     {right, cap + 0.12},
+                     {right + 0.07, cap + 0.08},
+                     {right + 0.10, cap}},
+                    {{right + 0.10, cap}, {right, cap - 0.015}, {right - 0.10, cap}}});
+    };
+    const Line arm{
+        {-0.265, 0.01}, {-0.29, -0.08}, {-0.28, -0.17}, {-0.24, -0.235}, {-0.195, -0.22}};
+    const Line shoe{{-0.13, -0.39}, {-0.16, -0.32},  {-0.225, -0.29},
+                    {-0.30, -0.32}, {-0.335, -0.39}, {-0.29, -0.41},
+                    {-0.18, -0.41}, {-0.13, -0.39},  {-0.15, -0.34}};
+
+    // The meadow from left to right, and up the right side of the world.
+    line(kAmber, {{{-0.55, -0.465},
+                   {-0.40, -0.45},
+                   {-0.20, -0.47},
+                   {0.0, -0.45},
+                   {0.20, -0.47},
+                   {0.40, -0.45},
+                   {0.55, -0.465}}});
+    mushroom(0.46, -0.16);
+    line(kPurple, {{{0.56, 0.07}, {0.50, 0.12}, {0.44, 0.13}, {0.37, 0.06}}});
+    std::vector<Line> star;  // only its outline: lines that cross become a blob when they wobble
+    const auto corner = [](int i) {
+        const double turned = kTurn * (0.25 - 0.1 * i);
+        const double out = i % 2 == 0 ? 0.15 : 0.07;
+        return Point{0.42 + out * std::cos(turned), 0.33 + out * std::sin(turned)};
+    };
+    for (int i = 0; i < 10; ++i) star.push_back({corner(i), corner(i + 1)});
+    line(kWhite, star);
+
+    // The gnome, from its hat down.
+    line(kRed, {{{0.245, 0.135},
+                 {0.22, 0.18},
+                 {0.155, 0.205},
+                 {0.115, 0.265},
+                 {0.125, 0.325},
+                 {0.05, 0.40},
+                 {0.01, 0.47}},
+                {{0.01, 0.47},
+                 {-0.035, 0.405},
+                 {-0.10, 0.325},
+                 {-0.135, 0.25},
+                 {-0.17, 0.185},
+                 {-0.235, 0.165},
+                 {-0.245, 0.125},
+                 {-0.215, 0.095},
+                 {-0.15, 0.10},
+                 {-0.08, 0.135},
+                 {-0.01, 0.155},
+                 {0.06, 0.135},
+                 {0.13, 0.10},
+                 {0.215, 0.10},
+                 {0.245, 0.135},
+                 {0.22, 0.18}}});
+    line(kRed, {{{0.055, 0.245}, {0.0, 0.26}, {-0.06, 0.255}}});
+    line(kAmber, {{{-0.09, 0.04},
+                   {-0.065, 0.07},
+                   {0.0, 0.08},
+                   {0.065, 0.07},
+                   {0.09, 0.04},
+                   {0.065, 0.01},
+                   {0.0, 0.0},
+                   {-0.065, 0.01},
+                   {-0.09, 0.04},
+                   {-0.065, 0.07}}});
+    start_line(pen, on_sheet({0.0, -0.06}));  // the mouth
+    pen.wait(kDot_s, kWhite);
+    line(kWhite, {{{0.065, -0.11}, {0.07, -0.17}, {0.05, -0.23}}});
+    line(kWhite, {{{-0.055, -0.26}, {-0.075, -0.19}, {-0.065, -0.12}}});
+    line(kWhite, {{{-0.165, 0.055}, {-0.185, -0.03}, {-0.155, -0.10}},
+                  {{-0.155, -0.10}, {-0.17, -0.17}, {-0.125, -0.235}},
+                  {{-0.125, -0.235}, {-0.095, -0.30}, {0.0, -0.385}},
+                  {{0.0, -0.385}, {0.095, -0.30}, {0.125, -0.235}},
+                  {{0.125, -0.235}, {0.17, -0.17}, {0.155, -0.10}},
+                  {{0.155, -0.10}, {0.185, -0.03}, {0.165, 0.055}}});
+    line(kAmber, {mirrored(arm)});
+    line(kRed, {mirrored(shoe)});
+    line(kRed, {shoe});
+    line(kAmber, {{arm.rbegin(), arm.rend()}});
+
+    // The left side of the world: a hill, the sun that rises behind it, and a mushroom.
+    line(kPurple, {{{-0.37, 0.03}, {-0.44, 0.09}, {-0.50, 0.09}, {-0.56, 0.04}}});
+    const auto from_sun = [](double degrees, double out) {
+        const double turned = kTurn * degrees / 360.0;
+        return Point{-0.42 + out * std::cos(turned), 0.15 + out * std::sin(turned)};
+    };
+    Line sun;
+    for (int i = 0; i <= 6; ++i) sun.push_back(from_sun(180.0 - 30.0 * i, 0.10));
+    line(kAmber, {sun});
+    for (const double degrees : {50.0, 90.0, 130.0})
+        line(kAmber, {{from_sun(degrees, 0.15), from_sun(degrees, 0.23)}});
+    mushroom(-0.46, -0.22);
 }
 
 // A world that fills the space. One colour per thing, and only round lines, as things in water
