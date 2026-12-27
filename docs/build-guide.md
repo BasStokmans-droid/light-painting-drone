@@ -25,7 +25,8 @@ problem shows up where it starts. Why things are the way they are is in the [pro
 | WiFi | 2.4 GHz | The ESP32-C3 has no 5 GHz |
 
 Software: Visual Studio 2022 Build Tools with C++, CMake 3.25 or newer, the Arduino IDE, Android Studio, and Node.js
-for the viewer.
+for the viewer. All commands below are for the Windows Command Prompt, from the root of the repository unless a step says
+otherwise.
 
 ## 2. The light and the marker
 
@@ -58,7 +59,7 @@ Mount the strip so it shines forward, out of the drone's nose, and the ball wher
 
 From the root of the repository:
 
-```bash
+```bat
 cmake --preset windows-msvc
 cmake --build --preset release
 build\windows-msvc\bin\Release\lpd_core_tests.exe
@@ -67,7 +68,7 @@ build\windows-msvc\bin\Release\lpd_tracking_tests.exe
 
 **Check:** both test programs end with `PASSED`. Then fly a fox without a drone, and look at it in the viewer:
 
-```bash
+```bat
 build\windows-msvc\bin\Release\lpd_sim.exe --show fox
 cd viewer
 npm install
@@ -101,7 +102,7 @@ every measurement counts on them staying where they are.
 walk around with it.
 
 The tracker looks for `QQ` in the front sensor's serial number and `EE` in the side one's. Yours are different, so pass
-yours with `--rift-front` and `--rift-side`.
+yours with `--rift-front` and `--rift-side`, as in step 7.
 
 ## 5. The bridge app
 
@@ -113,7 +114,7 @@ yours with `--rift-front` and `--rift-side`.
 
 **Check**, with the drone on the floor (Python 3 needed):
 
-```bash
+```bat
 python tools/bridge_test.py <address of the tablet> status
 ```
 
@@ -125,25 +126,48 @@ nobody while everything looked fine.
 
 ## 6. Practise without the drone
 
-The real tracker can fly a simulated drone in a copy of a room:
+The real tracker can fly a simulated drone in a copy of a room. Do this in a folder of its own: the tracker saves its
+calibration and flight space in the folder it runs from, and those of a simulated room must never reach the real drone.
 
-```bash
-build\windows-msvc\bin\Release\lpd_room_sim.exe
-build\windows-msvc\bin\Release\lpd_tracker.exe --rift 9770 --bridge 127.0.0.1 --on-site --path paths\square.txt
+```bat
+mkdir build\practice
+cd build\practice
+..\windows-msvc\bin\Release\lpd_room_sim.exe
 ```
 
-Start each in its own window. All keys work as in a real flight, so this is the place to learn them. While
-`npm run dev` runs in `viewer/`, its page `/live.html` shows the room live.
+And in a second window, from the same folder:
+
+```bat
+cd build\practice
+..\windows-msvc\bin\Release\lpd_tracker.exe --rift 9770 --bridge 127.0.0.1 --on-site --path ..\..\paths\square.txt
+```
+
+All keys work as in a real flight, so this is the place to learn them. While `npm run dev` runs in `viewer/`, its page
+`/live.html` shows the room live.
 
 ## 7. The first real flight
 
 Lamp on the floor, room lights on: the drone's own camera needs light to fly the speed it is asked.
 
-Start the sensors, then the tracker, each in its own window:
+Make a folder for your real flights, next to the repository. It keeps the logs, the calibration and the flight space.
 
-```bash
-build\rift-sensor\Release\rift_view.exe --send 9770 <front serial> <side serial>
-build\windows-msvc\bin\Release\lpd_tracker.exe --rift 9770 --bridge <tablet> --on-site --esp <light> --path paths\square.txt --fill
+> **Start without old files.** With a saved calibration, the drone steers on it as soon as you press **Space**. If it
+> belongs to another room, or a sensor has moved since, the drone can fly the wrong way. So for a first flight, and each
+> time a sensor has moved, first take `rift_calibration.txt`, `rift_calibration_side.txt`, `flight_box.txt` and
+> `flight_box_side.txt` out of this folder. Without them it only hovers until you calibrate.
+
+Start the sensors, then the tracker, each in its own window (the names here assume the repository is in a folder called
+`light-painting-drone`):
+
+```bat
+mkdir ..\lpd-flights
+cd ..\lpd-flights
+..\light-painting-drone\build\rift-sensor\Release\rift_view.exe --send 9770 <front serial> <side serial>
+```
+
+```bat
+cd ..\lpd-flights
+..\light-painting-drone\build\windows-msvc\bin\Release\lpd_tracker.exe --rift 9770 --rift-front <front serial> --rift-side <side serial> --bridge <tablet> --on-site --esp <light> --path ..\light-painting-drone\paths\square.txt --fill
 ```
 
 1. **Mark the space** (once, as long as the sensors stay put). Motors off, drone in your hand. Hold it in each corner
@@ -178,8 +202,12 @@ A drawing is a text file, one point per line: time, place in metres from home, a
 8.00  0.40 0.00 0.40   0 0 0 0
 ```
 
-- `lpd_word_path HELLO > paths/hello.txt` writes a word.
-- `lpd_shape_path sea > paths/sea.txt` writes one of the built-in shapes; `shape_path_main.cpp` shows how they are made.
+Two programs in `build\windows-msvc\bin\Release` write such files. Use the Command Prompt for them: PowerShell can save
+the file in an encoding the tracker cannot read.
+
+- `lpd_word_path RiVET > paths\word.txt` writes a word. It only knows the letters E, R, T, V, Y and i so far; new ones
+  go in `word_path_main.cpp`.
+- `lpd_shape_path sea > paths\sea.txt` writes one of the built-in shapes; `shape_path_main.cpp` shows how they are made.
 
 What worked best in the air: large round lines, one colour per thing, room between the lines, and at most 15 cm/s.
 Small details disappear, because the drone is a few centimetres off its line.
