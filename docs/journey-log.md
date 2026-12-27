@@ -38,6 +38,9 @@ Installed the MSVC Build Tools, set up CMake presets and GoogleTest. First progr
 - First flight in simulation: the sun, worst error 28.5 cm. Too much, and the reason is visible: lag.
 - Built a 3D viewer with a long-exposure light trail and a Develop mode showing only the painting.
 - Added stroke-based shows and drew a fox: worst error 34.1 cm at the sharp corners. 31 tests passing.
+
+  ![The simulated fox in the viewer](pictures/viewer-simulated-fox.png)
+
 - Read Mueller, Schoellig and D'Andrea (2012) on learning from repetition. It describes this exact problem.
 - Connected the simulator to the real light. Finding the ESP on the network took some detective work, and my first
   theory was wrong because the ESP was switched off. Then the strip turned blue on command, and the simulated fox
@@ -873,8 +876,21 @@ with the light. Neither sensor lost the marker. The path ran at 93% of its speed
 word before it. Judged by eye by the pilot: much smoother than everything before. The change in the waiting works on
 hardware.
 
+![The sea, as both sensors saw it](pictures/sea-flight-as-the-sensors-saw-it.svg)
+
 - The light was slightly off in time. The path hardly waits any more, so the drone now is about 0.3 seconds behind it,
   while the light still follows the path: it goes on and off too early. Next: make the light just as late.
 - The things in the sea stand too close together. The room is the limit: the space is about 2 by 2 by 2 m.
 - Next: a bigger space, with the sensors farther away, for one large drawing. First to be measured there: from how far
   the sensors still see the marker, and how exact they are at that distance.
+
+## 2026-12-27: writing it down so someone else can build it
+
+No flying. The documentation had fallen behind the drone: the report still counted 31 tests, called holding in all
+directions "not started", and had no sensors in its diagram.
+
+- New [build guide](build-guide.md): from the parts to the first drawing, with a check after every step. It was written
+  from the code and this log. Nobody has built a second one with it yet.
+- The wiring drawing is in English now, and has the infrared marker in it.
+- The sea flight can now be seen without a photo: drawn from its log, as both sensors saw it.
+- All 184 automated tests pass.
