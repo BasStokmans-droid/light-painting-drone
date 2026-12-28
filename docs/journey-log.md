@@ -894,3 +894,13 @@ directions "not started", and had no sensors in its diagram.
 - The wiring drawing is in English now, and has the infrared marker in it.
 - The sea flight can now be seen without a photo: drawn from its log, as both sensors saw it.
 - All 184 automated tests pass.
+
+## 2026-12-28: a front page with pictures
+
+The README listed what there is, but you had to read a lot before seeing what the drone does. It now opens with the photo
+of the sea and tells the story in four steps, with pictures from the tests.
+
+- Found back: a video from the evening of 3 December, with a sharp picture of the drone, its light and the marker.
+- The webcam's mistakes are in it too: the circle on a chair, then on a lamp, then on the light.
+- The sea from the flight log now draws itself, line by line, in the order it was flown (122 seconds in 15).
+- The long table of files moved to the project report.

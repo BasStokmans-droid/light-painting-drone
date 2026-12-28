@@ -55,6 +55,8 @@ show the marker as a faint glow; the sensors in step 4 will show it clearly.
 
 Mount the strip so it shines forward, out of the drone's nose, and the ball where both sensors can see it.
 
+![The finished drone: the strip at the front, the marker in a ping-pong ball on top](pictures/drone-with-light-and-marker.jpg)
+
 ## 3. The engine
 
 From the root of the repository:

@@ -80,6 +80,23 @@ flowchart TB
 
 The split follows the work: C++ for everything that runs live, other languages for tools around it.
 
+### Where to find what
+
+| I want to see... | Look in |
+|---|---|
+| How the drone is steered | [`engine/src/hold_session.cpp`](../engine/src/hold_session.cpp) and [`axis_hold.cpp`](../engine/src/axis_hold.cpp) |
+| How the sensors are calibrated in flight | [`engine/src/calibration.cpp`](../engine/src/calibration.cpp) |
+| How it stays away from the walls | [`engine/src/flight_space.cpp`](../engine/src/flight_space.cpp) |
+| When it gives up and returns control to the pilot | [`engine/include/lpd/control_watch.hpp`](../engine/include/lpd/control_watch.hpp) |
+| How the blinking marker is found and followed | [`experiments/rift-sensor/`](../experiments/rift-sensor/README.md) |
+| How a drawing becomes a path | [`engine/apps/shape_path_main.cpp`](../engine/apps/shape_path_main.cpp), results in [`paths/`](../paths) |
+| The program that flies | [`engine/apps/tracker_main.cpp`](../engine/apps/tracker_main.cpp) |
+| The tests | [`engine/tests/`](../engine/tests) |
+| The tablet app (Kotlin) | [`bridge-android/`](../bridge-android) |
+| The light's firmware (Arduino C++) | [`firmware/esp32-light/`](../firmware/esp32-light/esp32-light.ino) |
+| The 3D viewer (TypeScript, three.js) | [`viewer/`](../viewer) |
+| Wiring and design decisions | [`docs/hardware/`](hardware/breadboard-ledstrip.svg), [`docs/decisions/`](decisions/0001-build-system.md) |
+
 ## Key design decisions
 
 **Simulate first, then fly.** The controller only sees numbers, so it cannot tell a simulated drone from a real
