@@ -928,6 +928,7 @@ it was needed.
 Then it was too much. The README had grown to 31 pictures, and nobody reads that in one go. Comparable projects on GitHub do it
 in a few hundred words: one strong picture, one diagram, and the rest behind links.
 
-- The README is now short: a problem, a solution and a picture for each part. No dates and no numbers table.
+- The README is now short, without dates or a numbers table. The first try had "Problem" and "Solution" above every part and
+  read like a form, so it became a story again, only shorter. A render of the finished drone opens it.
 - The ten chapters moved, unchanged, to [their own page](the-whole-story.md).
 - The wiring drawing in the README has no instructions in it any more. The full one is in the build guide.

@@ -20,37 +20,34 @@
 <a href="docs/project-report.md"><b>Results and design</b></a>
 </p>
 
-## How it works
+I had a drone for holiday videos, and I wanted it to paint. There were three things in the way. It takes no orders from a
+computer. It has no light. And indoors, it doesn't know exactly where it is.
 
-You give it a drawing, and it flies the lines with a light on its nose. The drone is an ordinary DJI Mini 2. It takes
-no orders from a computer, has no light, and doesn't know exactly where it is indoors. So I built those three things.
+This is what it became:
 
-```mermaid
-flowchart LR
-    drawing["<b>Drawing</b>"] --> pc["<b>PC</b><br/>decides where to fly"]
-    pc -- speed --> drone["<b>Drone</b>"]
-    pc -- colour --> light["<b>Light</b>"] --- drone
-    drone -. infrared marker .-> eyes["<b>Two sensors</b><br/>see where it is"] -- position --> pc
-```
+<p align="center"><img src="docs/pictures/box-v10-on-drone.jpg" width="720" alt="A DJI Mini 2 with a dark box on its back and a white ball on top"></p>
 
-## Steering it from a PC
+<p align="center"><em>A computer render. The box holds the light, and the white ball is how the drone gets seen.</em></p>
 
-**Problem.** The drone only listens to its remote, and the remote only talks to a phone or tablet. A PC can't join in.
+## Getting a computer to steer it
 
-**Solution.** I wrote an Android app that sits in between and passes the PC's commands on.
+Everything depended on this one. The drone only listens to its remote, and the remote only talks to a phone or a tablet.
+There is no place for a PC in that chain, so I made one: an Android app that takes orders from my program and passes them on.
 
 ```mermaid
 flowchart LR
-    pc["<b>PC</b><br/>my C++ program"] -- WiFi --> app["<b>Tablet</b><br/>my app"] -- USB --> remote["<b>Remote</b>"] -- radio --> drone["<b>Drone</b>"]
+    pc["<b>PC</b><br/>my program"] -- WiFi --> app["<b>Tablet</b><br/>my app"] -- USB --> remote["<b>Remote</b>"] -- radio --> drone["<b>Drone</b>"]
 ```
 
-The app is also the safety net. It limits the speed, and when the PC goes quiet, it makes the drone hover.
+The first time, it refused to start its motors. Then it started, but couldn't hold still, because my room was too dark for the
+sensors in its belly. A lamp on the floor fixed that, and it moved because a program told it to.
 
-## The light
+The app is also the one that keeps its head. It limits the speed, and if my program goes quiet, the drone stops and hovers.
 
-**Problem.** The light has to change colour in mid-air, and be small enough to fly.
+## Giving it a light
 
-**Solution.** Eight LEDs on a controller the size of a thumb, switched over WiFi, in a box I 3D-printed.
+Eight LEDs, and a controller the size of a thumb that changes their colour over WiFi. It fought back. The strip stayed dark,
+then showed the wrong colours, then worked on a cable but not on its battery. That last one was a single bad solder joint.
 
 | <img src="docs/pictures/light-first-build.gif" width="270" alt="Hands build the circuit on a breadboard, step by step, until the strip lights up green"> | <img src="docs/pictures/light-cat-inspection.jpg" width="360" alt="A calico cat stands over the breadboard and looks at the wiring"> |
 |:---:|:---:|
@@ -58,47 +55,68 @@ The app is also the safety net. It limits the speed, and when the PC goes quiet,
 
 <p align="center"><img src="docs/hardware/wiring-overview.svg" width="640" alt="The wiring of the controller, the LED strip and the infrared marker on a breadboard"></p>
 
-<p align="center"><img src="docs/pictures/box-v8-v9-v10-exploded.jpg" width="640" alt="Three versions of the 3D-printed box, taken apart, side by side"></p>
+A breadboard doesn't fly, so it all moved to one small board, in a box I 3D-printed. It took ten versions.
+[Turn the last one around in 3D →](docs/models/light-box-v10.stl)
 
-<p align="center"><a href="docs/models/light-box-v10.stl">Turn the box around in 3D →</a></p>
+<p align="center"><img src="docs/pictures/box-v8-v9-v10-exploded.jpg" width="640" alt="The last three versions of the 3D-printed box, taken apart, side by side"></p>
 
-## Its eyes
+## Teaching it where it is
 
-**Problem.** A webcam loses the drone as soon as the light goes off. Before that, it had been happily following a chair.
+I started with a webcam that looked for the light. It reported that it had found it in every single picture. It was following
+a chair.
 
-**Solution.** Two sensors from an old Oculus Rift, which only see infrared. I wrote a program that reads them without the
-headset, building on the open [OpenHMD](https://github.com/thaytan/OpenHMD) driver. The drone carries a marker that blinks,
-which is how the program tells it from a lamp.
+In the dark it did work, until I thought about what a drawing is. There are gaps between the lines, and in a gap the light is
+off. Then a webcam sees nothing at all.
+
+But I had an old Oculus Rift, and its two sensors only see infrared. They were made to follow a headset, and Windows doesn't
+even recognise them as cameras. The people behind [OpenHMD](https://github.com/thaytan/OpenHMD) had worked out how they talk.
+With that as my map, I got them running without the headset.
+
+Lamps glow in infrared too. So I took the LED out of a TV remote, put it in a ping-pong ball, and made it blink. Lamps don't
+blink like that.
 
 | <img src="docs/pictures/rift-sensor-in-hand.jpg" width="270" alt="A black cylinder with a dark glass front, held in a hand"> | <img src="docs/pictures/box-v10-printed-ball.jpg" width="270" alt="A ping-pong ball on the round mount of the printed box"> | <img src="docs/pictures/infrared-light-seen-by-a-sensor.gif" width="270" alt="An infrared light flashing in a black picture"> |
 |:---:|:---:|:---:|
-| The sensor | The marker: a TV remote's LED in a ping-pong ball | Infrared, as the sensor sees it |
+| A Rift sensor | The ball that blinks | Infrared, as the sensor sees it |
 
-## Staying inside the room
+On its first flight with these eyes, it held its place, started a circle, and then flew at the ceiling. One sensor had locked on to another
+light, thought the drone was too low, and kept sending it up. Since then, a sensor has to prove it can be trusted.
 
-**Problem.** The program knew where the drone was, but not where the walls were.
+## Showing it the room
 
-**Solution.** I fly the drone to eight corners and press a key at each one. The program turns them into a space, crooked walls
-and all, fits the drawing inside, and keeps the drone away from the edges.
+Now the program knew where the drone was, but not where the walls were. So I showed it. I fly to the eight corners of the
+space, press a key in each one, and it joins them into a room of its own.
+
+My first version put a neat, straight box inside those corners. The drone kept bouncing off a wall that wasn't there. My room
+isn't neat, and now the program knows that too: it fits the drawing between the real, crooked walls and stays away from them.
 
 <p align="center"><img src="docs/pictures/flight-space-turning.gif" width="720" alt="The marked flight space turning slowly, with the sea drawing inside"></p>
 
-## What went wrong
+## The night it started to draw
 
-| What happened | Why | What I changed |
-|---|---|---|
-| It flew towards the ceiling | One sensor was following another light | A sensor now has to prove it can be trusted |
-| It bounced off a wall that wasn't there | I had put a straight box inside a crooked room | The real, crooked walls count |
-| Every line shook | The drawing kept stopping to wait for the drone | It waits less while the light is on |
+It could fly, see and stay inside the room. So I let it write a word. You could read it, but every line shook.
 
-## Where it stands
+It turned out to be politeness. Whenever the drone fell a little behind, the drawing stopped to wait for it. Stop, go, stop,
+go, through the whole word. I let it wait less, and somewhere past one in the morning it drew the sea at the top of this page.
 
-It draws complete 3D pictures, with the light switching between the lines. Not perfect yet: the light switches a moment too
-early, and drawings come out stretched. After that, these two are waiting to be flown:
+## What's next
+
+It isn't perfect. The light switches a moment too early, which you can see in the tail of the fish, and drawings come out a
+bit stretched. When that's fixed, these two are waiting for their first flight:
 
 <p align="center"><img src="docs/pictures/next-black-hole-and-water-lily.jpg" width="640" alt="A black hole and a water lily, as calculated"></p>
 
-## The code
+<p align="center"><em>Calculated, not flown yet.</em></p>
+
+## How it all fits together
+
+```mermaid
+flowchart LR
+    drawing["<b>Drawing</b>"] --> pc["<b>PC</b><br/>decides where to fly"]
+    pc -- speed --> drone["<b>Drone</b>"]
+    pc -- colour --> light["<b>Light</b>"] --- drone
+    drone -. blinking ball .-> eyes["<b>Two sensors</b><br/>see where it is"] -- position --> pc
+```
 
 | Folder | What it does |
 |---|---|
