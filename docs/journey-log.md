@@ -920,4 +920,16 @@ it was needed.
   calibration was refused. With the drawing turned a quarter it calibrated, but the sea came out bent and stopped at 219 s:
   the two sensors disagreed on the height by more than 20 cm, and the program gave the drone back. The cause of the
   bending was not looked into.
-- Not found: a photo of the two sensors in place, and one of the controller with its strip.
+- Then my own phone photos of the build came in: the parts, the breadboard, the soldering, the circuit on the bare drone,
+  the printed box, a Rift sensor. A clip and fourteen pictures went into the README and the build guide. The battery's label
+  is readable in one of them: 3.7 V, 150 mAh. The capacitor's is not, so its value is still open.
+- Not there yet: a photo of the two sensors in place in the room.
+
+Then it was too much. The README had grown to 31 pictures, and nobody reads that in one go. Comparable projects on GitHub do it
+in a few hundred words: one strong picture, one diagram, and the rest behind links.
+
+- The README is now short, without dates or a numbers table. The first try had "Problem" and "Solution" above every part and
+  read like a form, so it became a story again, only shorter. A render of the finished drone opens it.
+- The ten chapters moved, unchanged, to [their own page](the-whole-story.md).
+- The wiring drawing in the README has no instructions in it any more. The full one is in the build guide.
+- The photo of the big word is in the README now, next to the sea: first the shaky lines, then the calm ones.

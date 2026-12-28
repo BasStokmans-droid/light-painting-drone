@@ -18,11 +18,17 @@ problem shows up where it starts. Why things are the way they are is in the [pro
 | LED strip | SK6812 RGBW, 8 LEDs | The light that draws |
 | Infrared LED | From a TV remote, in a ping-pong ball | The marker the sensors follow |
 | Resistors | 330 Ω for the strip, 100 Ω for the marker | Protect the data line and the LED |
-| Capacitor | Across the strip's 5 V supply | Catches the strip's current peaks |
+| Capacitor | Across the strip's supply | Catches the strip's current peaks |
+| Battery | LiPo, 3.7 V, 150 mAh | Powers the light in the air; on the bench a 5 V supply does |
+| Circuit board | A piece of perfboard | Replaces the breadboard, which is too big to fly |
 | Two sensors | Oculus Rift CV1 sensors | See only infrared: they tell where the drone is |
 | Computer | Windows 11 PC with **two separate USB 3 controllers** | One sensor per controller, see step 4 |
 | Lamp | Low on the floor, aimed under the drone | The drone's own camera needs to see the floor |
 | WiFi | 2.4 GHz | The ESP32-C3 has no 5 GHz |
+
+| The controller | The LED strip | Capacitor and resistor |
+|---|---|---|
+| ![An ESP32-C3 SuperMini between two fingers](pictures/light-esp32.jpg) | ![The LED strip coming off its reel](pictures/light-strip.jpg) | ![A capacitor and a resistor on a white table](pictures/light-small-parts.jpg) |
 
 Software: Visual Studio 2022 Build Tools with C++, CMake 3.25 or newer, the Arduino IDE, Android Studio, and Node.js
 for the viewer. All commands below are for the Windows Command Prompt, from the root of the repository unless a step says
@@ -58,6 +64,17 @@ show the marker as a faint glow; the sensors in step 4 will show it clearly.
 | First LED right, the rest wrong | The 3.3 V signal is weak for a strip on 5 V; a slightly lower strip voltage helped |
 | Dead on the battery, fine on USB | No shared ground: badly soldered pins |
 | ESP restarts over and over | No program on it yet: hold its boot button while uploading |
+
+| First on a breadboard | Solder the pins | Wire it in the box |
+|---|---|---|
+| ![The ESP32 wired on a breadboard with a battery](pictures/light-breadboard.jpg) | ![Soldering the controller's pins](pictures/light-soldering.jpg) | ![The printed box in a stand with clamps and a magnifying glass](pictures/light-helping-hands.jpg) |
+
+Once it works on the breadboard, solder the same circuit on a small piece of perfboard. Try it on the drone before closing
+the box:
+
+| The circuit, soldered | On the drone's back | In the box |
+|---|---|---|
+| ![The controller on a small green board, with the strip attached](pictures/light-soldered.jpg) | ![The board on the back of the drone](pictures/light-on-bare-drone.jpg) | ![The box on the drone, with the LEDs above the camera](pictures/light-in-box-on-drone.jpg) |
 
 Mount the strip so it shines forward, out of the drone's nose, and the ball where both sensors can see it.
 
