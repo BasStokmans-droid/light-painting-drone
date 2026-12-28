@@ -23,18 +23,45 @@
 <a href="docs/project-report.md"><b>Results and design</b></a>
 </p>
 
-I had a drone for holiday videos, and I wanted it to paint. There were three things in the way. It takes no orders from a
-computer. It has no light. And indoors, it doesn't know exactly where it is.
+I had a drone for holiday videos, and I wanted it to paint. There were three things in the way. It has no light. It
+takes no orders from a computer. And indoors, it doesn't know exactly where it is.
 
 This is what it became:
 
 <p align="center"><img src="docs/pictures/box-v10-on-drone.jpg" width="720" alt="A DJI Mini 2 with a dark box on its back and a white ball on top"></p>
 
-<p align="center"><em>A computer render. The box holds the light, and the white ball is how the drone gets seen.</em></p>
+<p align="center"><em>A computer render. The casing holds the light, and the white ball is how the drone gets seen.</em></p>
+
+## Giving it a light
+
+Eight LEDs, and a controller the size of a thumb that changes their colour over WiFi. First I soldered pins on the controller,
+so it fits a breadboard. Then I built the circuit around it, wire by wire.
+
+| <img src="docs/pictures/light-soldering.jpg" width="280" alt="Bent over the desk, soldering pins to the small controller on an empty breadboard"> | <img src="docs/pictures/light-first-build.gif" width="210" alt="Hands build the circuit on a breadboard, step by step, until the strip lights up green"> | <img src="docs/pictures/light-cat-inspection.jpg" width="280" alt="A calico cat stands over the breadboard and looks at the wiring"> |
+|:---:|:---:|:---:|
+| Soldering the pins | First light | Quality control |
+
+<p align="center"><img src="docs/hardware/wiring-overview.svg" width="640" alt="The wiring of the controller and the LED strip on a breadboard"></p>
+
+It fought back. The strip stayed dark, then showed the wrong colours, then worked on a cable but not on its battery. That last
+one was my own soldering: a few pins weren't really attached.
+
+A breadboard doesn't fly. So once it worked, I soldered everything together on one small board:
+
+<p align="center"><img src="docs/pictures/light-soldered.jpg" width="400" alt="The assembled light in two hands: the controller on a small green board, with the LED strip wired to it"></p>
+
+<p align="center"><em>The assembled light: controller, wires and LED strip.</em></p>
+
+Then it needed a casing, to sit on the drone's back. I 3D-printed one, and kept improving it along the way. These are the last
+three versions. The round mount on version 10 is for something that comes later in this story.
+
+<p align="center"><img src="docs/pictures/box-v8-v9-v10-exploded.jpg" width="640" alt="The last three versions of the 3D-printed casing, taken apart, side by side"></p>
+
+<p align="center"><a href="docs/models/light-box-v10.stl">Turn version 10 around in 3D →</a></p>
 
 ## Getting a computer to steer it
 
-Everything depended on this one. The drone only listens to its remote, and the remote only talks to a phone or a tablet.
+Now it had a light, but it still only flew by hand. The drone only listens to its remote, and the remote only talks to a phone or a tablet.
 There is no place for a PC in that chain, so I made one: an Android app that takes orders from my program and passes them on.
 
 ```mermaid
@@ -47,25 +74,9 @@ sensors in its belly. A lamp on the floor fixed that, and it moved because a pro
 
 The app is also the one that keeps its head. It limits the speed, and if my program goes quiet, the drone stops and hovers.
 
-## Giving it a light
-
-Eight LEDs, and a controller the size of a thumb that changes their colour over WiFi. It fought back. The strip stayed dark,
-then showed the wrong colours, then worked on a cable but not on its battery. That last one was a single bad solder joint.
-
-| <img src="docs/pictures/light-first-build.gif" width="270" alt="Hands build the circuit on a breadboard, step by step, until the strip lights up green"> | <img src="docs/pictures/light-cat-inspection.jpg" width="360" alt="A calico cat stands over the breadboard and looks at the wiring"> |
-|:---:|:---:|
-| First light | Quality control |
-
-<p align="center"><img src="docs/hardware/wiring-overview.svg" width="640" alt="The wiring of the controller, the LED strip and the infrared marker on a breadboard"></p>
-
-A breadboard doesn't fly, so it all moved to one small board, in a box I 3D-printed. It took ten versions.
-[Turn the last one around in 3D →](docs/models/light-box-v10.stl)
-
-<p align="center"><img src="docs/pictures/box-v8-v9-v10-exploded.jpg" width="640" alt="The last three versions of the 3D-printed box, taken apart, side by side"></p>
-
 ## Teaching it where it is
 
-I started with a webcam that looked for the light. It reported that it had found it in every single picture. It was following
+It could move, but not see. I started with a webcam that looked for the light. It reported that it had found it in every single picture. It was following
 a chair.
 
 In the dark it did work, until I thought about what a drawing is. There are gaps between the lines, and in a gap the light is
@@ -76,7 +87,7 @@ even recognise them as cameras. The people behind [OpenHMD](https://github.com/t
 With that as my map, I got them running without the headset.
 
 Lamps glow in infrared too. So I took the LED out of a TV remote, put it in a ping-pong ball, and made it blink. Lamps don't
-blink like that.
+blink like that. That is the white ball on the casing.
 
 | <img src="docs/pictures/rift-sensor-in-hand.jpg" width="270" alt="A black cylinder with a dark glass front, held in a hand"> | <img src="docs/pictures/box-v10-printed-ball.jpg" width="270" alt="A ping-pong ball on the round mount of the printed box"> | <img src="docs/pictures/infrared-light-seen-by-a-sensor.gif" width="270" alt="An infrared light flashing in a black picture"> |
 |:---:|:---:|:---:|

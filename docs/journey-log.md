@@ -933,3 +933,5 @@ in a few hundred words: one strong picture, one diagram, and the rest behind lin
 - The ten chapters moved, unchanged, to [their own page](the-whole-story.md).
 - The wiring drawing in the README has no instructions in it any more. The full one is in the build guide.
 - The photo of the big word is in the README now, next to the sea: first the shaky lines, then the calm ones.
+- The README had the steering before the light, while the light was built first. It now follows the real order, with photos of
+  the soldering and the assembled light before the casing.

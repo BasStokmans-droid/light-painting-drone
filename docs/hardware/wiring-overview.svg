@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 460" width="1040" height="460" font-family="Arial, Helvetica, sans-serif">
-  <title>Breadboard wiring: ESP32-C3 with the SK6812 LED strip and the infrared marker</title>
+  <title>Breadboard wiring: ESP32-C3 with the SK6812 LED strip</title>
   <defs>
     <pattern id="holes" x="50" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
       <circle cx="10" cy="10" r="3" fill="#B4B2A9"/>
@@ -87,15 +87,6 @@
     <rect x="473" y="343" width="14" height="9" rx="2" fill="#534AB7"/>
     <circle cx="480" cy="350" r="3" fill="#26215C"/>
     <circle cx="480" cy="370" r="3" fill="#26215C"/>
-
-    <!-- infrared marker: pin 2, 100 ohm, LED to ground -->
-    <line x1="200" y1="310" x2="340" y2="310" stroke="#5F5E5A" stroke-width="2"/>
-    <rect x="250" y="303" width="40" height="14" rx="4" fill="#FAC775" stroke="#854F0B"/>
-    <circle cx="200" cy="310" r="4" fill="#2C2C2A"/><circle cx="340" cy="310" r="4" fill="#2C2C2A"/>
-    <path d="M340 290 H380 V350" fill="none" stroke="#7A3FA0" stroke-width="3"/>
-    <circle cx="340" cy="290" r="4" fill="#7A3FA0"/><circle cx="380" cy="350" r="4" fill="#2C2C2A"/>
-    <circle cx="380" cy="318" r="11" fill="#E6D5F2" stroke="#7A3FA0"/><text x="396" y="322" font-size="11" fill="#5B2A7D">IR LED</text>
-
   </g>
 
   <!-- 5V supply, left of the bottom rails -->
