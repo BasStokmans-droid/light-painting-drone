@@ -10,17 +10,17 @@ A small consumer drone that draws in the air with light. Indoors, in 3D, steered
 
 <div align="center">
 
-| 122 seconds | 2 metres | 0.7 cm | 8 weeks |
+| 122 seconds | about 2 m | 0.7 cm | 8 weeks |
 |:---:|:---:|:---:|:---:|
 | in one flight | wide, with real depth | typical shake of a line | from idea to this picture |
 
 </div>
 
-A light painting is a photo with the shutter left open while a light moves through the dark. I'm Bas Stokmans, and I
+In a light painting, the camera collects the whole path of a moving light in one picture. I'm Bas Stokmans, and I
 wanted a drone to hold the light.
 
 The one I own is a DJI Mini 2, made for holiday videos. It has no light, it takes no orders from a computer, and indoors it
-doesn't know exactly where it is. This project adds all three.
+doesn't know exactly where it is. This project solves all three.
 
 ## How it works
 
@@ -41,10 +41,11 @@ flowchart LR
 ```
 
 About 30 times a second, the engine compares where the drone is with where the drawing wants it, and sends a new speed.
-The speed limits live in the tablet app, so a mistake on the laptop can't get past them. If the laptop goes silent, the
-app stops the drone within 0.3 seconds.
+The speed limits live in the tablet app, so a mistake on the laptop can't get past them. After 0.3 seconds
+without a command, the app tells the drone to hover.
 
-The electronics sit in a 3D-printed box on the drone's back. The last three versions, taken apart:
+The electronics sit in a 3D-printed box on the drone's back. The last three versions, taken apart in a computer
+render:
 
 ![Versions 8, 9 and 10 of the box, taken apart, side by side](docs/pictures/box-v8-v9-v10-exploded.jpg)
 
@@ -98,15 +99,16 @@ less, the lines became calm, and at one in the morning the drone drew the sea.
 | What happened | What was really going on | What changed |
 |---|---|---|
 | The drone climbed towards the ceiling | One sensor was following another light | Jumps, distance and height are checked before a sensor is believed |
-| It bounced against a wall that wasn't there | The walls were placed from one sensor at a time | Both sensors together work out the shape of the room |
+| It bounced against a wall that wasn't there | The code used a small straight box inside a crooked room | It now uses the crooked walls themselves, seen by both sensors |
 | It drifted, however well it was corrected | Correcting the distance never quite cancels a steady push | It learns the push and leans against it |
-| Drawings came out too small | The ruler was wrong: the drone moves further than it is asked | The size of the room now comes from the two sensors |
+| A word came out too small | The ruler was wrong: the drone moves further than it is asked | Measured with both sensors, the space was twice as large. The word grew to 1.8 m |
 | A calculation said 446 seconds for a 202 second flight | Up and forward were swapped | A model is only trusted once it matches a real flight |
 
 ## Where it stands
 
-- **Flown:** holding its place, circles, words, and a 3D drawing with the light switching between the lines.
-- **Not right yet:** the light switches about 0.3 seconds too early. You can see it in the tail of the fish.
+- **Flown:** holding its place, circles, a word, and a 3D drawing with the light switching between the lines.
+- **Not right yet:** the light switches about 0.3 seconds too early. You can see it in the tail of the fish. And the
+  calibration still uses the wrong ruler, so drawings come out stretched.
 - **Next:** exact light timing, a bigger space, and these two. They are ready, but have not flown yet.
 
 ![A black hole and a water lily, as calculated](docs/pictures/next-black-hole-and-water-lily.jpg)
