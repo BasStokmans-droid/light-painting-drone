@@ -28,7 +28,7 @@ Software: Visual Studio 2022 Build Tools with C++, CMake 3.25 or newer, the Ardu
 for the viewer. All commands below are for the Windows Command Prompt, from the root of the repository unless a step says
 otherwise.
 
-| ![An ESP32-C3 SuperMini held between two fingers](pictures/build/esp32.jpg) | ![The LED strip coming off its reel](pictures/build/led-strip.jpg) | ![A capacitor and a resistor on a white table](pictures/build/resistor-and-capacitor.jpg) |
+| ![An ESP32-C3 SuperMini held between two fingers](pictures/making-of/esp32.jpg) | ![The LED strip coming off its reel](pictures/making-of/led-strip.jpg) | ![A capacitor and a resistor on a white table](pictures/making-of/resistor-and-capacitor.jpg) |
 |:---:|:---:|:---:|
 | ESP32-C3 SuperMini | The LED strip | Capacitor and resistor |
 
@@ -49,7 +49,7 @@ Making the marker: take the infrared LED out of an old remote, and cut an openin
 
 First on a breadboard, then soldered:
 
-| ![The ESP32 wired on a breadboard with a battery](pictures/build/breadboard.jpg) | ![Soldering pins at the desk](pictures/build/soldering.jpg) | ![Wiring the printed box, held in a helping-hands stand](pictures/build/helping-hands.jpg) | ![A cat walking over the breadboard](pictures/build/cat.jpg) |
+| ![The ESP32 wired on a breadboard with a battery](pictures/making-of/breadboard.jpg) | ![Soldering pins at the desk](pictures/making-of/soldering.jpg) | ![Wiring the printed box, held in a helping-hands stand](pictures/making-of/helping-hands.jpg) | ![A cat walking over the breadboard](pictures/making-of/cat.jpg) |
 |:---:|:---:|:---:|:---:|
 | On the breadboard | Soldering pins | Wiring in the box | Inspection |
 
@@ -82,7 +82,7 @@ same place.
 *Computer renders of version 10. Version 8, before the drawer and the mount, looked like
 [this](pictures/box-v8-on-drone.jpg).*
 
-| ![The black printed box with its round mount for the ball](pictures/build/box-ball-mount.jpg) | ![The box with its LED strip on the front of the drone](pictures/build/box-on-drone.jpg) |
+| ![The black printed box with its round mount for the ball](pictures/making-of/box-ball-mount.jpg) | ![The box with its LED strip on the front of the drone](pictures/making-of/box-on-drone.jpg) |
 |:---:|:---:|
 | The printed box | The light on the drone |
 
