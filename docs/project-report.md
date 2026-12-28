@@ -17,6 +17,19 @@ is in [the night the drone started to draw](story-2026-12-13.md). How to build i
 *The sea of 14 December, drawn from the flight log: where the sensors saw the drone, in the colour its light was told
 to have.*
 
+## From idea to sea
+
+| 2026 | |
+|---|---|
+| **20 October** | The idea |
+| **4 November** | First lines of C++ |
+| **9 November** | First commands from code, in the air |
+| **19 November** | Webcams turn out not to be enough. Back to an idea rejected earlier: the Rift sensors |
+| **3 December** | First flight on those sensors, and the climb to the ceiling |
+| **12 December** | First complete circles, 2.9 cm off the line on average |
+| **13 December** | A crash, and later that evening the first complete word |
+| **14 December, 01:04** | The sea |
+
 ## Status at a glance
 
 | Part | Status | Evidence |
@@ -79,6 +92,24 @@ flowchart TB
 | Test tools | Python | `tools/` | Talks to the bridge: status, ground test, flight test |
 
 The split follows the work: C++ for everything that runs live, other languages for tools around it.
+
+### Where to find what
+
+| I want to see... | Look in |
+|---|---|
+| How the drone is steered | [`engine/src/hold_session.cpp`](../engine/src/hold_session.cpp) and [`axis_hold.cpp`](../engine/src/axis_hold.cpp) |
+| How the sensors are calibrated in flight | [`engine/src/calibration.cpp`](../engine/src/calibration.cpp) |
+| How it stays away from the walls | [`engine/src/flight_space.cpp`](../engine/src/flight_space.cpp) |
+| When it gives up and returns control to the pilot | [`engine/include/lpd/control_watch.hpp`](../engine/include/lpd/control_watch.hpp) |
+| How the blinking marker is found and followed | [`experiments/rift-sensor/`](../experiments/rift-sensor/README.md) |
+| How a drawing becomes a path | [`engine/apps/shape_path_main.cpp`](../engine/apps/shape_path_main.cpp), results in [`paths/`](../paths) |
+| The program that flies | [`engine/apps/tracker_main.cpp`](../engine/apps/tracker_main.cpp) |
+| The tests | [`engine/tests/`](../engine/tests) |
+| The tablet app (Kotlin) | [`bridge-android/`](../bridge-android) |
+| The light's firmware (Arduino C++) | [`firmware/esp32-light/`](../firmware/esp32-light/esp32-light.ino) |
+| The 3D viewer (TypeScript, three.js) | [`viewer/`](../viewer) |
+| The box for the light (3D model) | [`docs/models/`](models/light-box-v10.stl) |
+| Wiring and design decisions | [`docs/hardware/`](hardware/breadboard-ledstrip.svg), [`docs/decisions/`](decisions/0001-build-system.md) |
 
 ## Key design decisions
 
