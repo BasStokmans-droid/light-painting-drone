@@ -16,114 +16,279 @@ A small consumer drone that draws in the air with light. Indoors, in 3D, steered
 
 </div>
 
-In a light painting, the camera collects the whole path of a moving light in one picture. I'm Bas Stokmans, and I
-wanted a drone to hold the light.
+## What it does
 
-The one I own is a DJI Mini 2, made for holiday videos. It has no light, it takes no orders from a computer, and indoors it
-doesn't know exactly where it is. This project solves all three.
+In a light painting, the camera collects the whole path of a moving light in one picture. Here, a drone carries the light.
 
-## How it works
-
-| ![The drone on the floor, with its light on and a white ball on top](docs/pictures/drone-on-the-floor.jpg) | ![The drone hovering with its light on](docs/pictures/drone-with-light-and-marker.jpg) |
-|:---:|:---:|
-
-**The light** is a strip of eight LEDs. **The marker** is a ping-pong ball with the infrared LED of an old TV remote inside.
-It blinks four times a second, and that rhythm is how two old **Oculus Rift sensors** tell the drone from every lamp in the
-room.
+You give it a drawing: a text file with points, times and colours. The program finds the best place for it in the room,
+flies the drone along every line, and switches the light on and off in the right colour. While it flies, two infrared
+sensors follow the drone, and the program corrects its course about 30 times a second.
 
 ```mermaid
 flowchart LR
     drawing["<b>Drawing</b><br/>points, times, colours"] --> engine["<b>Engine</b><br/>C++ on a laptop"]
-    engine -- speed --> tablet["<b>Bridge app</b><br/>speed limits"] --> drone["<b>DJI Mini 2</b>"]
+    engine -- speed --> tablet["<b>Tablet app</b><br/>speed limits"] --> drone["<b>DJI Mini 2</b>"]
     engine -- colour --> light["<b>Light</b><br/>ESP32"]
     light --- drone
-    drone -. blinking marker .-> sensors["<b>2 Oculus Rift<br/>sensors</b>"] -- position --> engine
+    drone -. blinking infrared marker .-> sensors["<b>2 Oculus Rift<br/>sensors</b>"] -- position --> engine
 ```
 
-About 30 times a second, the engine compares where the drone is with where the drawing wants it, and sends a new speed.
-The speed limits live in the tablet app, so a mistake on the laptop can't get past them. After 0.3 seconds
-without a command, the app tells the drone to hover.
+None of these parts were made to work together. This is the story of how they came to.
 
-The electronics sit in a 3D-printed box on the drone's back. The last three versions, taken apart in a computer
+---
+
+## 1. A drone, and three things it can't do
+
+*20 October.* I'm Bas Stokmans, and I had one drone: a DJI Mini 2, made for holiday videos. I wanted it to paint. But it
+has no light, it takes no orders from a computer, and indoors it doesn't know exactly where it is.
+
+Everything after this day is about those three.
+
+## 2. A light to draw with
+
+*October.* First the light: a strip of eight LEDs, and a controller the size of a thumb that sets their colour over WiFi.
+
+![Wiring of the light and the marker on a breadboard](docs/hardware/breadboard-ledstrip.svg)
+
+| Part | What it does |
+|---|---|
+| DJI Mini 2 with its remote | Flies |
+| ESP32-C3 SuperMini | Listens on WiFi, sets the colour, blinks the marker |
+| SK6812 RGBW strip, 8 LEDs | The light that draws |
+| Infrared LED from a TV remote, in a ping-pong ball | The marker the sensors follow (chapter 6) |
+| 330 Ω and 100 Ω resistors, a capacitor | Protect the data line and the LED, catch the strip's current peaks |
+| Two Oculus Rift CV1 sensors | See where the drone is (chapter 6) |
+| Android tablet | Passes the commands on to the drone (chapter 4) |
+| A laptop with Windows | Runs the engine |
+| A 5 V supply | Powers the light |
+| A 3D-printed box | Holds the light on the drone (below) |
+
+It fought back. The strip stayed dark, then showed the wrong colours, then worked on USB but not on its battery. The cause
+of that last one was a badly soldered pin: the two halves of the circuit had no shared ground.
+
+Now it all rides on the drone's back, in a 3D-printed box. These are its last three versions, taken apart in a computer
 render:
 
 ![Versions 8, 9 and 10 of the box, taken apart, side by side](docs/pictures/box-v8-v9-v10-exploded.jpg)
 
 **[Turn version 10 around in 3D →](docs/models/light-box-v10.stl)**
 
-## The story
+## 3. The first drawing never left the computer
 
-### 1. Simulate first
-
-*November.* Before anything flew, the drawings flew on the computer, with a drone that reacts late and drifts, like a real
-one. The first fox came out with round corners and lines that don't quite close. Correcting mistakes afterwards is always
-too late, so the drone also has to look ahead.
+*4 to 6 November.* A program that is wrong costs nothing on a screen, and a drone in the air. So before anything flew, I
+built a simulated drone that reacts late and drifts, like a real one, and a 3D viewer to see what it would draw.
 
 ![A fox drawn by a simulated drone in the 3D viewer](docs/pictures/viewer-simulated-fox.png)
 
-### 2. Give it eyes
+<p align="center"><em>Simulation. The fox was up to 34 cm off its line.</em></p>
 
-The first eyes were webcams. They followed a chair, then a lamp, and in a dark room finally the light.
+The round corners taught the first real lesson. Correcting a mistake after it happens is always too late, so the program
+also has to look ahead: it sends the speed the line needs, and corrects on top of that.
+
+The simulated fox also drove the real LED strip. For a moment, the desk was a very small drone show.
+
+## 4. Can code even steer this drone?
+
+*7 to 9 November.* The whole project depended on this. A Mini 2 only talks to its remote, and the remote only to a phone or
+tablet. So I built an Android app that sits in between: it takes speeds from the laptop, and passes them on to the drone.
+
+![The tablet app: camera picture, height and speed, connection log, stop button and colour wheel](docs/pictures/tablet-app.jpg)
+
+<p align="center"><em>The app on 8 November, the evening its colour wheel first changed the real light.</em></p>
+
+The app is also the safety net. It never lets the drone go faster than 1 m/s, or 0.5 m/s up and down. When it hears nothing
+from the laptop for 0.3 seconds, it tells the drone to hover. A mistake on the laptop can't get past that.
+
+First the drone refused to start its motors. After a firmware update it did. Then it couldn't hold still, because the room
+was too dark for the sensors in its belly. A lamp on the floor solved that, and on 9 November it moved for the first time
+because a program said so.
+
+## 5. First eyes: webcams
+
+*9 to 19 November.* It could move, but not see. So a webcam had to find the light. Its first report was "LED found in 150
+of 150 frames". It was following a chair.
 
 ![Three webcam pictures: the tracker's circle on a chair, on a lamp, and on the light](docs/pictures/webcam-chair-lamp-light.jpg)
 
-*14 November.* That was enough for the first flight with a camera in the loop. Left alone, the drone drifts
-away. Then the code gives it one push, to measure how far it moves in the picture, and from there it holds the drone at the
-orange cross. (Twice as fast as real.)
+With the lights off, it worked. On 14 November the camera steered the drone for the first time. Watch it drift away, get one
+push to measure how far it moves in the picture, and then stay on the orange cross:
 
-<img src="docs/pictures/webcam-first-hold.gif" width="100%" alt="The drone drifts away from its home point, gets one push back, and is then held there by the code">
+<img src="docs/pictures/webcam-first-hold.gif" width="100%" alt="The drone drifts away from its home point, gets one push, and is then held there by the code">
 
-### 3. Better eyes
+<p align="center"><em>A real flight, twice as fast.</em></p>
 
-A webcam sees nothing when the light is off, and a drawing needs dark gaps between its lines. Two old Oculus Rift sensors
-see only infrared, so they can follow the marker all the time. Reading them took another driver and a new program.
+But a drawing has gaps, where the light is off. And with the light off, a webcam sees nothing at all.
 
-*December.* On the first flight, one sensor followed the wrong light and the drone climbed towards the ceiling. Since then
-every sensor has to prove that it can be trusted, and the pilot gets the drone back when it can't. Nine days later it flew
-two full circles, on average within 3 cm of the line.
+## 6. Better eyes: two sensors from an old VR headset
 
-### 4. The night it started to draw
+*19 November to 2 December.* Motion-capture studios follow movement with infrared: cameras that see only markers, and black
+everywhere else. I already had two cameras like that. They belong to an **Oculus Rift** and were made to follow a headset,
+never a drone. At the start I had crossed them off as too much work.
 
-*13 December.* It began with a crash and a first, wobbly word. The word was readable, but every line shook. The cause was
-politeness: as soon as the drone was 2 cm behind, the drawing stopped to wait for it, all the way through. Once it waited
-less, the lines became calm, and at one in the morning the drone drew the sea.
+It was. To Windows, such a sensor isn't even a camera. The people behind the open-source
+[OpenHMD](https://github.com/thaytan/OpenHMD) driver had worked out how it talks, and that was my map. From there it took:
+
+- another USB driver, because with the first one every single picture failed
+- a program of its own that starts the sensor and reads its pictures, without a headset
+- one USB controller per sensor, because two on the same one don't fit: one picture froze
+
+| <img src="docs/pictures/first-picture-of-a-rift-sensor.jpg" width="400" alt="A nearly black picture with only a bright window"> | <img src="docs/pictures/infrared-light-seen-by-a-sensor.gif" width="400" alt="An infrared light flashing in a black picture"> |
+|:---:|:---:|
+| The first picture. Only daylight through a window gets in | An infrared light, held in front of a sensor. Our eyes see nothing |
+
+Then a new problem: every light bulb glows in infrared too. So the drone got a marker that does something no lamp does. I took the LED
+out of a TV remote and put it in a ping-pong ball, so it glows in all directions, and it **blinks four times a second**.
+
+| ![A TV remote taken apart](docs/pictures/marker-1-remote.jpg) | ![The infrared LED between two fingers](docs/pictures/marker-2-led.jpg) | ![The LED next to an opened ping-pong ball](docs/pictures/marker-3-ball.jpg) |
+|:---:|:---:|:---:|
+| Open the remote | Take out the LED | Put it in the ball |
+
+The program looks for that rhythm. Once it has found the ball, it predicts where it will be in the next picture and looks only
+there. A spot that forgets to blink is a lamp, and is dropped. About 46 times a second, for both sensors, also when the
+drawing light is off.
+
+**[How the sensors were brought to life, day by day →](experiments/rift-sensor/README.md)**
+
+## 7. Into the ceiling
+
+*3 December.* The first flight on the new eyes.
+
+| <img src="docs/pictures/take-off.gif" width="400" alt="The drone takes off from a wooden floor, with a green light on its nose and a white ball on its back"> | <img src="docs/pictures/drone-with-light-and-marker.jpg" width="400" alt="The drone hovering with its light on and the white ball on top"> |
+|:---:|:---:|
+| Later that evening. Taken off by hand, with the light on its nose | The white ball on top is the marker |
+
+It held its place. It started a circle. And then it flew towards the ceiling. This is what the program saw:
+
+![Two sensor views. On the left the circle jumps down and away, on the right it climbs steadily](docs/pictures/climb-to-the-ceiling.gif)
+
+<p align="center"><em>Left, the front sensor: its circle jumps to another light, far below. Right, the side sensor: the real drone is climbing.</em></p>
+
+The front sensor had followed the wrong light. It looked too low, so the program steered up, at full speed, until I took over
+with the remote. In the days after, the program learned when not to trust a sensor:
+
+- a marker that jumps further than a drone can fly is not believed
+- neither is one that is too far from home, or when the two sensors disagree about the height
+- a direction that can't be trusted hovers
+- when a sensor sees nothing for 5 seconds, the pilot gets the drone back
+
+It also learned to **calibrate** itself. The drone flies small moves around its home point, out and back in every direction,
+and measures what each one looks like in both sensors. If two moves don't agree, it refuses and says why.
+
+Nine days later it flew two full circles, on average within 3 cm of the line. By its own ruler, that is, and that ruler
+will come back in chapter 10.
+
+## 8. A cube in the air
+
+*12 December.* The program now knew where the drone was, but not where the walls were. So I showed it. I flew the drone to
+the eight corners of the space where it may fly and pressed a key in each one. The program joins them into a see-through
+cube, drawn straight over what the sensors see:
+
+![Both live sensor pictures with the marked flight space drawn over them in blue, the marker circled, and lamps circled in red](docs/pictures/flight-space-live.png)
+
+<p align="center"><em>The real sensors, on 13 December. Green and yellow: the marker. Red: another bright light, not to be trusted. The faint spots below: the marker's own light on the floor.</em></p>
+
+It isn't a neat cube, because I flew it by hand. The first version ignored that, and used a straight box that fitted inside.
+The drone kept bouncing against a wall that wasn't there. Now both sensors together work out where it is between the eight
+corners, so the crooked walls themselves count. It never steers closer to them than 10 cm.
+
+This is that same space, in real measurements, with a drawing in it:
+
+<p align="center"><img src="docs/pictures/flight-space-turning.gif" width="720" alt="The marked flight space turning slowly, about two metres on each side, with the planned sea drawing inside"></p>
+
+Before a flight, the program looks for the spot in this space where the drawing has the most room, and makes it as large as
+will fit.
+
+## 9. A copy of my room
+
+*11 to 13 December.* Every real test costs a battery, and sometimes a wall. So the room got a copy: the same corners, the same
+two sensors, and a simulated drone that drifts. The program that flies the real drone doesn't notice the difference. Here it
+practises a sitting fox, drawn in one line:
+
+![Left the flight space as a sensor sees it, with the planned fox; right the same room in 3D, where the simulated drone draws it](docs/pictures/simulated-room-fox.gif)
+
+<p align="center"><em>Simulation. Left, what the program sees. Right, the same moment in 3D. About ten times
+as fast.</em></p>
+
+It works the other way around too. Every real flight writes a log, and a small program reads from it how the drone really
+behaves. It answers a command after about 0.56 seconds sideways, and 0.31 seconds up and down.
+
+## 10. The night it started to draw
+
+*13 December, from late afternoon until one in the morning.*
+
+In the copy, the drone wrote a whole word. In the real room, nothing happened: the router had given the tablet and the light new addresses.
+Then someone stepped in front of a sensor, and the drone hit the wall. It survived. The flight after that drew six letters,
+almost on top of each other.
+
+Then the word came out too small, while the room seemed to have space left. One edge of the cube was 78 cm, the program said.
+In the room, that same edge is 1.70 m. The ruler was wrong: it trusted the drone to fly exactly as far as it was asked, and
+the drone flies further. Measured with both sensors together, the sides of the space were almost twice as long, and the word grew to 1.8 m.
+
+You could read it. But every line shook, and the obvious suspects were innocent. The cause was
+**politeness**. As soon as the drone was 2 cm behind, the drawing stopped to wait for it, all the way through. So I let it
+wait less:
+
+![Pace of the drawing in two flights: the word stops and goes for 202 seconds, the sea runs near full speed for 122 seconds](docs/pictures/pace-word-and-sea.svg)
+
+At four minutes past one, it drew the sea. One flight, 122 seconds, and calm lines at last.
 
 ![The same flight, replayed line by line from the flight log, as seen by both sensors](docs/pictures/sea-flight-replay.svg)
 
-*The same flight, replayed from its log: where both sensors saw the drone, in the colour its light was told to have.*
+<p align="center"><em>That flight, replayed from its log: where both sensors saw the drone, in the colour its light was told to have.</em></p>
 
 **[Read the full story of that night →](docs/story-2026-12-13.md)**
 
-## Problems worth telling
-
-| What happened | What was really going on | What changed |
-|---|---|---|
-| The drone climbed towards the ceiling | One sensor was following another light | Jumps, distance and height are checked before a sensor is believed |
-| It bounced against a wall that wasn't there | The code used a small straight box inside a crooked room | It now uses the crooked walls themselves, seen by both sensors |
-| It drifted, however well it was corrected | Correcting the distance never quite cancels a steady push | It learns the push and leans against it |
-| A word came out too small | The ruler was wrong: the drone moves further than it is asked | Measured with both sensors, the space was twice as large. The word grew to 1.8 m |
-| A calculation said 446 seconds for a 202 second flight | Up and forward were swapped | A model is only trusted once it matches a real flight |
+---
 
 ## Where it stands
 
-- **Flown:** holding its place, circles, a word, and a 3D drawing with the light switching between the lines.
-- **Not right yet:** the light switches about 0.3 seconds too early. You can see it in the tail of the fish. And the
-  calibration still uses the wrong ruler, so drawings come out stretched.
-- **Next:** exact light timing, a bigger space, and these two. They are ready, but have not flown yet.
+| Flown for real, 13 and 14 December | Time | Shake of the line, half the time below |
+|---|---|---|
+| A word | 102 s | 1.1 cm |
+| The word with rays around it | 145 s | 2.4 cm |
+| The same, 1.8 m wide | 202 s | 1.4 cm |
+| **The sea, in 3D** | **122 s** | **0.7 cm** |
+
+Shake is how much a line trembles, not how far it is from its place. For the 1.8 m word, that distance was typically 8 cm.
+
+**Not right yet.** The light switches about 0.3 seconds too early; you can see it in the tail of the fish. And the
+calibration still uses that wrong ruler, so drawings stay inside the walls, but come out stretched.
+
+**Next.** Exact light timing, a bigger space, and these two. They are ready, but have not flown yet.
 
 ![A black hole and a water lily, as calculated](docs/pictures/next-black-hole-and-water-lily.jpg)
 
 <p align="center"><em>Calculated, not photographed: a black hole and a water lily.</em></p>
 
-## Look inside
+## Everything that was built
 
-| Read | Code |
-|---|---|
-| [Project report](docs/project-report.md): status, results and design decisions | [`engine/`](engine): steering, calibration, safety and simulator, in C++20 |
-| [Journey log](docs/journey-log.md): every step, including what went wrong | [`experiments/rift-sensor/`](experiments/rift-sensor): reading the Oculus sensors, in C++20 |
-| [Build guide](docs/build-guide.md): from the parts to your first drawing | [`bridge-android/`](bridge-android): the tablet app, in Kotlin |
-| [Wiring](docs/hardware/breadboard-ledstrip.svg): the light and the marker | [`firmware/`](firmware/esp32-light): the light, on an ESP32 |
-| [Tests](engine/tests): 184 automated tests | [`viewer/`](viewer): the 3D viewer, in TypeScript and three.js |
+| Program | What it does | Made with |
+|---|---|---|
+| [`lpd_tracker`](engine/apps/tracker_main.cpp) | Flies: checks the sensors, calibrates, holds its place, follows the drawing, switches the light | C++20, OpenCV |
+| [`rift_view`](experiments/rift-sensor) | Reads both Rift sensors, finds and follows the marker | C++20, libusb |
+| [`lpd_room_sim`](engine/apps/room_sim_main.cpp) | The copy of the room, to practise in | C++20 |
+| [`lpd_flight_fit`](engine/apps/flight_fit_main.cpp) | Learns from a flight log how the drone behaves | C++20 |
+| [`lpd_shape_path`](engine/apps/shape_path_main.cpp), [`lpd_word_path`](engine/apps/word_path_main.cpp) | Turn shapes and words into drawings | C++20 |
+| [Viewer](viewer) | Shows drawings and the simulated room in 3D | TypeScript, three.js |
+| [Tablet app](bridge-android) | Passes commands to the drone, guards the speed | Kotlin, DJI Mobile SDK |
+| [Light](firmware/esp32-light) | Colour over WiFi, and the blinking marker | Arduino C++ |
+
+184 automated tests check the engine, from the walls to the drift.
+
+A drawing is just a text file, so anyone can make one:
+
+```
+# time_s right_m forward_m up_m  red green blue white
+0.00     0.00    0.00      0.00  0   0     0    0
+4.00     0.40    0.00      0.00  0   0     255  0
+8.00     0.40    0.00      0.40  0   0     0    0
+```
+
+## Read on
+
+- **[Build guide](docs/build-guide.md)**: from loose parts to your first drawing. The simulator needs no drone at all.
+- **[Project report](docs/project-report.md)**: what works, how well, and why it was built this way.
+- **[Journey log](docs/journey-log.md)**: every step, including everything that went wrong.
 
 ---
 
