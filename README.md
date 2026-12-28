@@ -51,6 +51,14 @@ render:
 
 **[Turn version 10 around in 3D →](docs/models/light-box-v10.stl)**
 
+### Building the light
+
+<p align="center"><img src="docs/pictures/making-of/breadboard-to-first-light.gif" width="300" alt="Time-lapse: the light is wired on a breadboard, the strip lights up, two thumbs up"></p>
+
+| ![The LED strip on its reel with the other parts](docs/pictures/making-of/parts.jpg) | ![The small soldered board held in two hands](docs/pictures/making-of/module.jpg) | ![The soldered board held on the back of the drone](docs/pictures/making-of/module-on-drone.jpg) |
+|:---:|:---:|:---:|
+| The parts | Soldered | On the drone |
+
 ## The story
 
 ### 1. Simulate first

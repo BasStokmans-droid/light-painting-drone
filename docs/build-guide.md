@@ -28,6 +28,10 @@ Software: Visual Studio 2022 Build Tools with C++, CMake 3.25 or newer, the Ardu
 for the viewer. All commands below are for the Windows Command Prompt, from the root of the repository unless a step says
 otherwise.
 
+| ![An ESP32-C3 SuperMini held between two fingers](pictures/making-of/esp32.jpg) | ![The LED strip coming off its reel](pictures/making-of/led-strip.jpg) | ![A capacitor and a resistor on a white table](pictures/making-of/resistor-and-capacitor.jpg) |
+|:---:|:---:|:---:|
+| ESP32-C3 SuperMini | The LED strip | Capacitor and resistor |
+
 ## 2. The light and the marker
 
 ![Breadboard wiring of the light and the marker](hardware/breadboard-ledstrip.svg)
@@ -42,6 +46,12 @@ Making the marker: take the infrared LED out of an old remote, and cut an openin
 - **Marker:** GPIO 2 → 100 Ω → long leg of the infrared LED; short leg → GND. The LED goes inside the ping-pong ball,
   so it glows in every direction.
 - **Ground:** the ESP and the strip share one ground. Without it nothing works, or worse, it works now and then.
+
+First on a breadboard, then soldered:
+
+| ![The ESP32 wired on a breadboard with a battery](pictures/making-of/breadboard.jpg) | ![Soldering pins at the desk](pictures/making-of/soldering.jpg) | ![Wiring the printed box, held in a helping-hands stand](pictures/making-of/helping-hands.jpg) | ![A cat walking over the breadboard](pictures/making-of/cat.jpg) |
+|:---:|:---:|:---:|:---:|
+| On the breadboard | Soldering pins | Wiring in the box | Inspection |
 
 Then the firmware, in [`firmware/esp32-light/`](../firmware/esp32-light/esp32-light.ino):
 
@@ -71,6 +81,10 @@ same place.
 
 *Computer renders of version 10. Version 8, before the drawer and the mount, looked like
 [this](pictures/box-v8-on-drone.jpg).*
+
+| ![The black printed box with its round mount for the ball](pictures/making-of/box-ball-mount.jpg) | ![The box with its LED strip on the front of the drone](pictures/making-of/box-on-drone.jpg) |
+|:---:|:---:|
+| The printed box | The light on the drone |
 
 ## 3. The engine
 
