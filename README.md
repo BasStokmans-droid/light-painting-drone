@@ -59,6 +59,9 @@ Everything after this day is about those three.
 | 330 Ω and 100 Ω resistors, a capacitor | Protect the data line and the LED, catch the strip's current peaks |
 | Two Oculus Rift CV1 sensors | See where the drone is (chapter 6) |
 | Android tablet | Passes the commands on to the drone (chapter 4) |
+| A laptop with Windows | Runs the engine |
+| A 5 V supply | Powers the light |
+| A 3D-printed box | Holds the light on the drone (below) |
 
 It fought back. The strip stayed dark, then showed the wrong colours, then worked on USB but not on its battery. The cause
 of that last one was a badly soldered pin: the two halves of the circuit had no shared ground.
@@ -171,7 +174,8 @@ with the remote. In the days after, the program learned when not to trust a sens
 It also learned to **calibrate** itself. The drone flies small moves around its home point, out and back in every direction,
 and measures what each one looks like in both sensors. If two moves don't agree, it refuses and says why.
 
-Nine days later it flew two full circles, on average within 3 cm of the line.
+Nine days later it flew two full circles, on average within 3 cm of the line. By its own ruler, that is, and that ruler
+will come back in chapter 10.
 
 ## 8. A cube in the air
 
@@ -220,7 +224,7 @@ Then the word came out too small, while the room seemed to have space left. One 
 In the room, that same edge is 1.70 m. The ruler was wrong: it trusted the drone to fly exactly as far as it was asked, and
 the drone flies further. Measured with both sensors together, the sides of the space were almost twice as long, and the word grew to 1.8 m.
 
-It was readable now. But every line shook, and the obvious suspects were innocent. The cause was
+You could read it. But every line shook, and the obvious suspects were innocent. The cause was
 **politeness**. As soon as the drone was 2 cm behind, the drawing stopped to wait for it, all the way through. So I let it
 wait less:
 
@@ -244,6 +248,8 @@ At four minutes past one, it drew the sea. One flight, 122 seconds, and calm lin
 | The word with rays around it | 145 s | 2.4 cm |
 | The same, 1.8 m wide | 202 s | 1.4 cm |
 | **The sea, in 3D** | **122 s** | **0.7 cm** |
+
+Shake is how much a line trembles, not how far it is from its place. For the 1.8 m word, that distance was typically 8 cm.
 
 **Not right yet.** The light switches about 0.3 seconds too early; you can see it in the tail of the fish. And the
 calibration still uses that wrong ruler, so drawings stay inside the walls, but come out stretched.
