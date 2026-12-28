@@ -924,3 +924,10 @@ it was needed.
   the printed box, a Rift sensor. A clip and fourteen pictures went into the README and the build guide. The battery's label
   is readable in one of them: 3.7 V, 150 mAh. The capacitor's is not, so its value is still open.
 - Not there yet: a photo of the two sensors in place in the room.
+
+Then it was too much. The README had grown to 31 pictures, and nobody reads that in one go. Comparable projects on GitHub do it
+in a few hundred words: one strong picture, one diagram, and the rest behind links.
+
+- The README is now short: a problem, a solution and a picture for each part. No dates and no numbers table.
+- The ten chapters moved, unchanged, to [their own page](the-whole-story.md).
+- The wiring drawing in the README has no instructions in it any more. The full one is in the build guide.

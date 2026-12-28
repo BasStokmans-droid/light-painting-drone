@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 460" width="1040" height="460" font-family="Arial, Helvetica, sans-serif">
+  <title>Breadboard wiring: ESP32-C3 with the SK6812 LED strip and the infrared marker</title>
+  <defs>
+    <pattern id="holes" x="50" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="3" fill="#B4B2A9"/>
+    </pattern>
+  </defs>
+  <rect width="1040" height="460" fill="#FFFFFF"/>
+
+  <g transform="translate(140,40)">
+    <!-- board -->
+    <rect x="40" y="30" width="620" height="360" rx="8" fill="#F1EFE8" stroke="#888780"/>
+    <rect x="50" y="200" width="600" height="20" fill="#D3D1C7"/>
+    <!-- rail markings -->
+    <line x1="50" y1="40" x2="650" y2="40" stroke="#E24B4A" stroke-width="2"/>
+    <line x1="50" y1="80" x2="650" y2="80" stroke="#378ADD" stroke-width="2"/>
+    <line x1="50" y1="340" x2="650" y2="340" stroke="#378ADD" stroke-width="2"/>
+    <line x1="50" y1="380" x2="650" y2="380" stroke="#E24B4A" stroke-width="2"/>
+    <text x="44" y="54" font-size="12" fill="#A32D2D" font-weight="bold">+</text>
+    <text x="44" y="74" font-size="12" fill="#185FA5" font-weight="bold">−</text>
+    <text x="44" y="354" font-size="12" fill="#185FA5" font-weight="bold">−</text>
+    <text x="44" y="374" font-size="12" fill="#A32D2D" font-weight="bold">+</text>
+    <!-- holes -->
+    <rect x="50" y="40" width="600" height="20" fill="url(#holes)"/>
+    <rect x="50" y="60" width="600" height="20" fill="url(#holes)"/>
+    <rect x="50" y="100" width="600" height="100" fill="url(#holes)"/>
+    <rect x="50" y="220" width="600" height="100" fill="url(#holes)"/>
+    <rect x="50" y="340" width="600" height="40" fill="url(#holes)"/>
+
+    <!-- ESP32-C3 SuperMini, USB to the left -->
+    <rect x="70" y="205" width="20" height="30" rx="3" fill="#888780"/>
+    <rect x="88" y="158" width="164" height="124" rx="4" fill="#2C2C2A"/>
+    <g fill="#EF9F27">
+      <rect x="97" y="167" width="6" height="6"/><rect x="117" y="167" width="6" height="6"/>
+      <rect x="137" y="167" width="6" height="6"/><rect x="157" y="167" width="6" height="6"/>
+      <rect x="177" y="167" width="6" height="6"/><rect x="197" y="167" width="6" height="6"/>
+      <rect x="217" y="167" width="6" height="6"/><rect x="237" y="167" width="6" height="6"/>
+      <rect x="97" y="267" width="6" height="6"/><rect x="117" y="267" width="6" height="6"/>
+      <rect x="137" y="267" width="6" height="6"/><rect x="157" y="267" width="6" height="6"/>
+      <rect x="177" y="267" width="6" height="6"/><rect x="197" y="267" width="6" height="6"/>
+      <rect x="217" y="267" width="6" height="6"/><rect x="237" y="267" width="6" height="6"/>
+    </g>
+    <g font-size="11" fill="#D3D1C7" text-anchor="middle">
+      <text x="100" y="190">5</text><text x="120" y="190">6</text><text x="140" y="190">7</text>
+      <text x="160" y="190">8</text><text x="180" y="190">9</text>
+      <text x="200" y="190" fill="#EF9F27" font-weight="bold">10</text>
+      <text x="220" y="190">20</text><text x="240" y="190">21</text>
+      <text x="100" y="260" fill="#F09595">5V</text>
+      <text x="120" y="260" fill="#85B7EB" font-weight="bold">G</text>
+      <text x="140" y="260">3.3</text><text x="160" y="260">4</text><text x="180" y="260">3</text>
+      <text x="200" y="260">2</text><text x="220" y="260">1</text><text x="240" y="260">0</text>
+    </g>
+    <text x="170" y="226" font-size="12" fill="#FFFFFF" text-anchor="middle">ESP32-C3 SuperMini</text>
+
+    <!-- resistor b8 to b15 -->
+    <line x1="200" y1="130" x2="340" y2="130" stroke="#5F5E5A" stroke-width="2"/>
+    <rect x="250" y="123" width="40" height="14" rx="4" fill="#FAC775" stroke="#854F0B"/>
+    <rect x="258" y="123" width="4" height="14" fill="#D85A30"/>
+    <rect x="266" y="123" width="4" height="14" fill="#D85A30"/>
+    <rect x="274" y="123" width="4" height="14" fill="#712B13"/>
+    <circle cx="200" cy="130" r="4" fill="#2C2C2A"/>
+    <circle cx="340" cy="130" r="4" fill="#2C2C2A"/>
+
+    <!-- LED strip -->
+    <text x="730" y="142" font-size="12" fill="#2C2C2A">LED strip</text>
+    <rect x="730" y="150" width="150" height="80" rx="4" fill="#E1F5EE" stroke="#0F6E56"/>
+    <g font-size="12" fill="#085041">
+      <text x="740" y="179">DIN</text><text x="740" y="199">GND</text><text x="740" y="219">5V</text>
+    </g>
+    <rect x="800" y="172" width="18" height="18" rx="2" fill="#FFFFFF" stroke="#5F5E5A"/>
+    <rect x="840" y="172" width="18" height="18" rx="2" fill="#FFFFFF" stroke="#5F5E5A"/>
+    <text x="830" y="218" font-size="11" fill="#0F6E56" text-anchor="middle">→ →</text>
+
+    <!-- wires -->
+    <path d="M340 110 V12 H720 V175 H730" fill="none" stroke="#EF9F27" stroke-width="3"/>
+    <circle cx="340" cy="110" r="4" fill="#BA7517"/>
+    <path d="M730 195 H680 V330 H580 V350" fill="none" stroke="#2C2C2A" stroke-width="3"/>
+    <circle cx="580" cy="350" r="4" fill="#2C2C2A"/>
+    <path d="M730 215 H705 V400 H600 V370" fill="none" stroke="#E24B4A" stroke-width="3"/>
+    <circle cx="600" cy="370" r="4" fill="#A32D2D"/>
+    <line x1="120" y1="310" x2="120" y2="350" stroke="#2C2C2A" stroke-width="3"/>
+    <circle cx="120" cy="310" r="4" fill="#2C2C2A"/>
+    <circle cx="120" cy="350" r="4" fill="#2C2C2A"/>
+
+    <!-- capacitor across bottom rails at column 22 -->
+    <rect x="473" y="343" width="14" height="34" rx="3" fill="#AFA9EC" stroke="#534AB7"/>
+    <rect x="473" y="343" width="14" height="9" rx="2" fill="#534AB7"/>
+    <circle cx="480" cy="350" r="3" fill="#26215C"/>
+    <circle cx="480" cy="370" r="3" fill="#26215C"/>
+
+    <!-- infrared marker: pin 2, 100 ohm, LED to ground -->
+    <line x1="200" y1="310" x2="340" y2="310" stroke="#5F5E5A" stroke-width="2"/>
+    <rect x="250" y="303" width="40" height="14" rx="4" fill="#FAC775" stroke="#854F0B"/>
+    <circle cx="200" cy="310" r="4" fill="#2C2C2A"/><circle cx="340" cy="310" r="4" fill="#2C2C2A"/>
+    <path d="M340 290 H380 V350" fill="none" stroke="#7A3FA0" stroke-width="3"/>
+    <circle cx="340" cy="290" r="4" fill="#7A3FA0"/><circle cx="380" cy="350" r="4" fill="#2C2C2A"/>
+    <circle cx="380" cy="318" r="11" fill="#E6D5F2" stroke="#7A3FA0"/><text x="396" y="322" font-size="11" fill="#5B2A7D">IR LED</text>
+
+  </g>
+
+  <!-- 5V supply, left of the bottom rails -->
+  <rect x="10" y="365" width="115" height="70" rx="6" fill="#FAECE7" stroke="#993C1D"/>
+  <text x="67" y="404" font-size="12" fill="#712B13" text-anchor="middle" font-weight="bold">5 V supply</text>
+  <line x1="125" y1="390" x2="200" y2="390" stroke="#2C2C2A" stroke-width="3"/>
+  <line x1="125" y1="410" x2="200" y2="410" stroke="#E24B4A" stroke-width="3"/>
+  <circle cx="200" cy="390" r="4" fill="#2C2C2A"/>
+  <circle cx="200" cy="410" r="4" fill="#A32D2D"/>
+
+</svg>
