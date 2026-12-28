@@ -10,9 +10,12 @@
 <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript">
 </p>
 
-![A jellyfish, a fish, seaweed and waves, drawn in the air of a room with coloured light](docs/pictures/sea-photo.jpg)
+<p align="center">
+<img src="docs/pictures/word-photo.jpg" width="46.3%" alt="The word VERiTY in white light with blue rays around it, drawn in the air of a room">
+<img src="docs/pictures/sea-photo.jpg" width="52.1%" alt="A jellyfish, a fish, seaweed and waves, drawn in the air of a room with coloured light">
+</p>
 
-<p align="center"><em>Every line in this picture was drawn by the drone, in one flight.</em></p>
+<p align="center"><em>Drawn in the air by the drone: a word in one flight, a sea in another.</em></p>
 
 <p align="center">
 <a href="docs/the-whole-story.md"><b>The whole story</b></a> ·
@@ -94,10 +97,10 @@ isn't neat, and now the program knows that too: it fits the drawing between the 
 
 ## The night it started to draw
 
-It could fly, see and stay inside the room. So I let it write a word. You could read it, but every line shook.
+It could fly, see and stay inside the room. So I let it write the word at the top of this page. You can read it, but every line shook.
 
 It turned out to be politeness. Whenever the drone fell a little behind, the drawing stopped to wait for it. Stop, go, stop,
-go, through the whole word. I let it wait less, and somewhere past one in the morning it drew the sea at the top of this page.
+go, through the whole word. I let it wait less, and somewhere past one in the morning it drew the sea beside that word.
 
 ## What's next
 

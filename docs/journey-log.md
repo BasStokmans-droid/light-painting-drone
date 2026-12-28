@@ -932,3 +932,4 @@ in a few hundred words: one strong picture, one diagram, and the rest behind lin
   read like a form, so it became a story again, only shorter. A render of the finished drone opens it.
 - The ten chapters moved, unchanged, to [their own page](the-whole-story.md).
 - The wiring drawing in the README has no instructions in it any more. The full one is in the build guide.
+- The photo of the big word is in the README now, next to the sea: first the shaky lines, then the calm ones.
