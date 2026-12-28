@@ -61,6 +61,17 @@ show the marker as a faint glow; the sensors in step 4 will show it clearly.
 
 Mount the strip so it shines forward, out of the drone's nose, and the ball where both sensors can see it.
 
+The box that holds it all is 3D-printed: [the model](models/light-box-v10.stl). It has a tray that follows the drone's back,
+two straps that hook around its belly, a drawer at the back, and a mount for the ball, so the marker always sits in the
+same place.
+
+| The ball mount | The drawer | On the drone |
+|---|---|---|
+| ![The ring with the ball, above its mount on the lid](pictures/box-v10-ball-mount.jpg) | ![The drawer sliding out of the back](pictures/box-v10-drawer.jpg) | ![Version 10 on the drone](pictures/box-v10-on-drone.jpg) |
+
+*Computer renders of version 10. Version 8, before the drawer and the mount, looked like
+[this](pictures/box-v8-on-drone.jpg).*
+
 ## 3. The engine
 
 From the root of the repository:
