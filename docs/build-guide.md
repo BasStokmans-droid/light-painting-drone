@@ -32,6 +32,12 @@ otherwise.
 
 ![Breadboard wiring of the light and the marker](hardware/breadboard-ledstrip.svg)
 
+Making the marker: take the infrared LED out of an old remote, and cut an opening in a ping-pong ball for it.
+
+| Open the remote | Take out the LED | Put it in the ball |
+|---|---|---|
+| ![A TV remote taken apart](pictures/marker-1-remote.jpg) | ![The infrared LED held between two fingers](pictures/marker-2-led.jpg) | ![The LED next to the opened ping-pong ball](pictures/marker-3-ball.jpg) |
+
 - **Strip:** GPIO 10 → 330 Ω → DIN of the strip.
 - **Marker:** GPIO 2 → 100 Ω → long leg of the infrared LED; short leg → GND. The LED goes inside the ping-pong ball,
   so it glows in every direction.
