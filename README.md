@@ -48,6 +48,12 @@ Everything after this day is about those three.
 
 *October.* First the light: a strip of eight LEDs, and a controller the size of a thumb that sets their colour over WiFi.
 
+| <img src="docs/pictures/light-parts.jpg" width="330" alt="A circuit board, a capacitor, a reel of LED strip, a small battery and a controller on a white table"> | <img src="docs/pictures/light-first-build.gif" width="330" alt="Hands build the circuit on a breadboard, step by step, until the strip lights up green"> |
+|:---:|:---:|
+| Top to bottom: a board to solder on, a capacitor, the LED strip, the battery and the controller | From an empty breadboard to the first light |
+
+This is how it is wired, with everything else the project needs below it:
+
 ![Wiring of the light and the marker on a breadboard](docs/hardware/breadboard-ledstrip.svg)
 
 | Part | What it does |
@@ -60,14 +66,23 @@ Everything after this day is about those three.
 | Two Oculus Rift CV1 sensors | See where the drone is (chapter 6) |
 | Android tablet | Passes the commands on to the drone (chapter 4) |
 | A laptop with Windows | Runs the engine |
-| A 5 V supply | Powers the light |
+| A 3.7 V LiPo battery, 150 mAh | Powers the light in the air; on the bench a 5 V supply does |
 | A 3D-printed box | Holds the light on the drone (below) |
 
 It fought back. The strip stayed dark, then showed the wrong colours, then worked on USB but not on its battery. The cause
 of that last one was a badly soldered pin: the two halves of the circuit had no shared ground.
 
-Now it all rides on the drone's back, in a 3D-printed box. These are its last three versions, taken apart in a computer
-render:
+| <img src="docs/pictures/light-soldering.jpg" width="400" alt="Soldering the pins of the small controller on a breadboard"> | <img src="docs/pictures/light-cat-inspection.jpg" width="400" alt="A calico cat stands over the breadboard and looks at the wiring"> |
+|:---:|:---:|
+| Soldering the controller's pins | Quality control |
+
+Once it worked, a breadboard was far too big to fly. So everything moved to one small board, and got a 3D-printed box:
+
+| <img src="docs/pictures/light-soldered.jpg" width="270" alt="The controller soldered on a small green board, with the LED strip attached"> | <img src="docs/pictures/light-on-bare-drone.jpg" width="270" alt="The small board held on the back of the drone, the strip bent around its nose"> | <img src="docs/pictures/light-in-box-on-drone.jpg" width="270" alt="The drone from the front, with a beige box on its back and eight LEDs above the camera"> |
+|:---:|:---:|:---:|
+| The whole light, soldered | Does it fit? | In its box, above the camera |
+
+The box grew with the project. These are its last three versions, taken apart in a computer render:
 
 ![Versions 8, 9 and 10 of the box, taken apart, side by side](docs/pictures/box-v8-v9-v10-exploded.jpg)
 
@@ -132,9 +147,9 @@ It was. To Windows, such a sensor isn't even a camera. The people behind the ope
 - a program of its own that starts the sensor and reads its pictures, without a headset
 - one USB controller per sensor, because two on the same one don't fit: one picture froze
 
-| <img src="docs/pictures/first-picture-of-a-rift-sensor.jpg" width="400" alt="A nearly black picture with only a bright window"> | <img src="docs/pictures/infrared-light-seen-by-a-sensor.gif" width="400" alt="An infrared light flashing in a black picture"> |
-|:---:|:---:|
-| The first picture. Only daylight through a window gets in | An infrared light, held in front of a sensor. Our eyes see nothing |
+| <img src="docs/pictures/rift-sensor-in-hand.jpg" width="270" alt="A black cylinder with a dark glass front, held in a hand, with a second one behind it"> | <img src="docs/pictures/first-picture-of-a-rift-sensor.jpg" width="270" alt="A nearly black picture with only a bright window"> | <img src="docs/pictures/infrared-light-seen-by-a-sensor.gif" width="270" alt="An infrared light flashing in a black picture"> |
+|:---:|:---:|:---:|
+| One of the two sensors | The first picture. Only daylight through a window gets in | An infrared light in front of a sensor. Our eyes see nothing |
 
 Then a new problem: every light bulb glows in infrared too. So the drone got a marker that does something no lamp does. I took the LED
 out of a TV remote and put it in a ping-pong ball, so it glows in all directions, and it **blinks four times a second**.
@@ -146,6 +161,12 @@ out of a TV remote and put it in a ping-pong ball, so it glows in all directions
 The program looks for that rhythm. Once it has found the ball, it predicts where it will be in the next picture and looks only
 there. A spot that forgets to blink is a lamp, and is dropped. About 46 times a second, for both sensors, also when the
 drawing light is off.
+
+Today the marker has its own place on the box, so it always sits at the same spot:
+
+| <img src="docs/pictures/box-v10-printed-led.jpg" width="400" alt="The black printed lid of the box, with the infrared LED standing in a round mount"> | <img src="docs/pictures/box-v10-printed-ball.jpg" width="400" alt="The ping-pong ball placed on the round mount of the lid"> |
+|:---:|:---:|
+| The infrared LED on the lid of version 10 | The ball goes over it |
 
 **[How the sensors were brought to life, day by day →](experiments/rift-sensor/README.md)**
 
