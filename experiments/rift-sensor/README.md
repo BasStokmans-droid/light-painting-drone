@@ -1,10 +1,10 @@
 # Experiment: an Oculus Rift sensor as an infrared tracking camera
 
-**Status:** two sensors stream at the same time and show live side by side; both follow a TV remote's infrared LED.
+**Status:** it worked. Since December 2026 every flight is steered by two of these sensors, with a blinking infrared marker
+on the drone. The programs still live in this folder; the notes below are the log of how it got there.
 
-This is a test, kept apart from the tracker: its own branch (`experiment/rift-sensor`, from `main`) and its own
-folder. Nothing in `engine/` depends on it. If it works, a later branch can connect it to the tracker. If it doesn't,
-this folder records why.
+It started as a test, kept apart from the tracker: its own branch (`experiment/rift-sensor`, from `main`) and its own
+folder. `engine/` does not depend on it: `rift_view` tells the tracker over UDP where the marker is.
 
 ## Why try it
 
@@ -42,7 +42,7 @@ From the open-source driver (see Sources), not yet checked on this sensor:
 
 Each step is tried and written down here before the next one.
 
-1. **Swap the driver (by Bas, not by Claude: it changes a system driver).** With Zadig, give the Rift Sensor the
+1. **Swap the driver (by hand: it changes a system driver).** With Zadig, give the Rift Sensor the
    libusbK driver instead of Oculus's (WinUSB was tried first; its isochronous transfers fail, see the log). Reversible: Device Manager, roll back or uninstall the device, and the
    Oculus driver comes back. While WinUSB is on it, the Oculus software can't use that sensor.
 2. **A small separate program, `rift_capture`,** in this folder, using libusb (1.0.27 or newer, for isochronous
