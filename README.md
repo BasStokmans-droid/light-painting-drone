@@ -52,10 +52,11 @@ The first eyes were webcams. They followed a chair, then a lamp, and in a dark r
 
 ![Three webcam pictures: the tracker's circle on a chair, on a lamp, and on the light](docs/pictures/webcam-chair-lamp-light.jpg)
 
-*14 November.* That was enough for the first flight with a camera in the loop. The drone drifts away, the code takes over,
-and it comes back to the orange cross and stays there.
+*14 November.* That was enough for the first flight with a camera in the loop. Left alone, the drone drifts
+away. Then the code gives it one push, to measure how far it moves in the picture, and from there it holds the drone at the
+orange cross. (Twice as fast as real.)
 
-<img src="docs/pictures/webcam-first-hold.gif" width="100%" alt="The drone drifts away from its home point and is steered back by the code">
+<img src="docs/pictures/webcam-first-hold.gif" width="100%" alt="The drone drifts away from its home point, gets one push back, and is then held there by the code">
 
 ### 3. Better eyes
 
