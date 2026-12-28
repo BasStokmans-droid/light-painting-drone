@@ -905,3 +905,19 @@ of the sea and tells the story in four steps, with pictures from the tests.
 - The box for the light is in it, versions 8, 9 and 10, with a 3D model to turn around.
 - The sea from the flight log is a replay now, with the drone flying along.
 - The long table of files and the timeline moved to the project report, the details of the box to the build guide.
+
+That version was too thin: it left out most of what was built, and the pictures stood next to the story instead of in it.
+So it became one story in ten chapters, from the first idea to the sea. Every part of the project now appears at the moment
+it was needed.
+
+- Cut from my own recordings: the take-off and the climb to the ceiling of 3 December (the screen recording still shows
+  the front sensor's circle jumping away while the side sensor sees the drone rise), and an infrared light in front of a
+  Rift sensor on 19 November.
+- From the real flights: the flight space over the live sensor pictures, the same space in 3D with its measurements, and
+  how the word stopped and went while the sea ran on, second by second from the two logs.
+- New: the simulated room flying the fox, filmed in both windows. First I tried the sea, and it did not work. The program
+  was told that the nose points at the side sensor, but the simulated drone always looks at the front one, so every
+  calibration was refused. With the drawing turned a quarter it calibrated, but the sea came out bent and stopped at 219 s:
+  the two sensors disagreed on the height by more than 20 cm, and the program gave the drone back. The cause of the
+  bending was not looked into.
+- Not found: a photo of the two sensors in place, and one of the controller with its strip.
